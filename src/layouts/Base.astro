@@ -1,0 +1,102 @@
+---
+import '@fontsource-variable/source-serif-4/opsz.css';
+import '@fontsource-variable/source-serif-4/opsz-italic.css';
+import '@fontsource/noto-serif-sc/400.css';
+import '@fontsource/noto-serif-sc/600.css';
+import 'lxgw-wenkai-screen-webfont/lxgwwenkaiscreen.css';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/global.css';
+import { SITE, NAV } from '../consts';
+
+interface Props {
+  title?: string;
+  description?: string;
+  article?: boolean;
+}
+const { title, description = SITE.description, article = false } = Astro.props;
+const fullTitle = title ? `${title} · ${SITE.title}` : `${SITE.title} — ${SITE.tagline}`;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const path = Astro.url.pathname;
+const isCurrent = (href: string) =>
+  href === '/' ? path === '/' || path.startsWith('/posts/') : path.startsWith(href);
+const thisYear = new Date().getFullYear();
+---
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="application/rss+xml" title={SITE.title} href="/rss.xml" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:title" content={title ?? SITE.title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content={article ? 'article' : 'website'} />
+    <meta property="og:url" content={canonical} />
+    <meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1916" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      (() => {
+        const saved = localStorage.getItem('theme');
+        const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
+    <slot name="head" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="seal-rough">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" />
+      </filter>
+    </svg>
+    <div class="page">
+      <header class="site-header">
+        <a class="brand" href="/" aria-label={`${SITE.title} 首页`}>
+          <span class="seal" aria-hidden="true">{SITE.seal}</span>
+          <span class="brand-name">{SITE.title}</span>
+        </a>
+        <nav class="nav" aria-label="主导航">
+          {NAV.map((n) => (
+            <a href={n.href} aria-current={isCurrent(n.href) ? 'page' : undefined}>{n.label}</a>
+          ))}
+          <button class="theme-toggle" type="button" aria-label="切换昼夜">
+            <span class="to-dark">夜</span><span class="to-light" hidden>昼</span>
+          </button>
+        </nav>
+      </header>
+      <main>
+        <slot />
+      </main>
+      <footer class="site-footer">
+        <p class="colophon">以思源宋体、Source Serif 与霞鹜文楷排印。</p>
+        <p>© {SITE.since === thisYear ? thisYear : `${SITE.since}–${thisYear}`} {SITE.author}　·　除特别注明，文字以 CC BY-NC 4.0 发布</p>
+        <p class="links">
+          <a href={SITE.github}>GitHub</a>
+          <a href="/rss.xml">RSS 订阅</a>
+          <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">回到页首 ↑</a>
+        </p>
+      </footer>
+    </div>
+    <script>
+      const btn = document.querySelector<HTMLButtonElement>('.theme-toggle')!;
+      const sync = () => {
+        const dark = document.documentElement.dataset.theme === 'dark';
+        btn.querySelector<HTMLElement>('.to-dark')!.hidden = dark;
+        btn.querySelector<HTMLElement>('.to-light')!.hidden = !dark;
+        btn.title = dark ? '回到白天' : '入夜';
+      };
+      sync();
+      btn.addEventListener('click', () => {
+        const dark = document.documentElement.dataset.theme !== 'dark';
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        localStorage.setItem('theme', dark ? 'dark' : 'light');
+        sync();
+      });
+    </script>
+  </body>
+</html>

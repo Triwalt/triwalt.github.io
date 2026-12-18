@@ -1,0 +1,36 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import { dateCN, isoDate } from '../utils';
+
+const nows = (await getCollection('now')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const items = await Promise.all(nows.map(async (n) => ({ n, Content: (await render(n)).Content })));
+---
+<Base title="近况" description="最近在做的事，按时间倒着排。">
+  <header class="post-header">
+    <h1>近况</h1>
+    <p class="dek">最近在做什么、在读什么、在想什么。想起来就写一段，旧的不删。</p>
+  </header>
+  <div class="prose now-log">
+    {items.map(({ n, Content }) => (
+      <section class="now-entry">
+        <h2 class="now-date"><time datetime={isoDate(n.data.date)}>{dateCN(n.data.date)}</time></h2>
+        <Content />
+      </section>
+    ))}
+  </div>
+</Base>
+<style>
+  .now-entry + .now-entry {
+    margin-top: 3em;
+    padding-top: 2.4em;
+    border-top: 1px dashed var(--rule);
+  }
+  .prose .now-date {
+    margin: 0 0 0.8em;
+    font-size: 0.82rem;
+    font-weight: 400;
+    color: var(--muted);
+    letter-spacing: 0.18em;
+  }
+</style>

@@ -1,0 +1,285 @@
+---
+import '@fontsource-variable/source-serif-4/opsz.css';
+import '@fontsource-variable/source-serif-4/opsz-italic.css';
+import '@fontsource/noto-serif-sc/400.css';
+import '@fontsource/noto-serif-sc/600.css';
+import 'lxgw-wenkai-screen-webfont/lxgwwenkaiscreen.css';
+import '@fontsource-variable/jetbrains-mono';
+import 'katex/dist/katex.min.css';
+import '../styles/global.css';
+import '../styles/studio.css';
+import { SITE } from '../consts';
+---
+<!doctype html>
+<html lang="zh-CN" class="studio-html">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>案头 · {SITE.title}</title>
+    <meta name="robots" content="noindex, nofollow" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1916" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      (() => {
+        const saved = localStorage.getItem('theme');
+        const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
+  </head>
+  <body class="studio-body">
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <filter id="seal-rough">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" />
+      </filter>
+    </svg>
+
+    <div class="studio-shell" id="studio-shell" data-view="split" data-focus="false">
+      <!-- 顶部栏 -->
+      <header class="studio-bar">
+        <div class="studio-bar-left">
+          <button class="st-btn" id="btn-drawer" type="button" title="打开文稿目录">文稿</button>
+          <span class="studio-divider"></span>
+          <span class="studio-brand">
+            <span class="seal" aria-hidden="true">案头</span>
+            <span class="studio-brand-title hide-narrow">案头</span>
+          </span>
+          <a class="studio-back" href="/" title="回到博客首页">← {SITE.title}</a>
+        </div>
+
+        <div class="studio-bar-center">
+          <div class="mode-group" role="group" aria-label="视图模式">
+            <button type="button" data-set-view="edit" aria-pressed="false">写</button>
+            <button type="button" data-set-view="split" aria-pressed="true" class="hide-narrow">分栏</button>
+            <button type="button" data-set-view="preview" aria-pressed="false">看</button>
+          </div>
+          <button class="st-btn ghost hide-narrow" id="btn-focus" type="button" title="全屏专注写作（Esc 退出）">专注</button>
+        </div>
+
+        <div class="studio-bar-right">
+          <button class="st-btn ghost" id="btn-settings" type="button" title="GitHub 连接设置">
+            <span class="conn-dot" id="conn-dot"></span>
+            <span id="conn-label">连接 GitHub</span>
+          </button>
+          <button class="theme-toggle" id="btn-theme" type="button" aria-label="切换昼夜">
+            <span class="to-dark">夜</span><span class="to-light" hidden>昼</span>
+          </button>
+          <button class="st-btn primary" id="btn-publish" type="button" title="发布到博客（Cmd/Ctrl + Enter）">发布</button>
+        </div>
+      </header>
+
+      <button class="st-btn focus-exit" id="btn-focus-exit" type="button">退出专注 (Esc)</button>
+
+      <!-- 主工作区 -->
+      <div class="studio-workspace">
+        <!-- 左侧：写作区 -->
+        <section class="studio-editor-pane" id="editor-pane" aria-label="写作区">
+          <div class="drop-overlay" id="drop-overlay" hidden>松手即可插入图片或视频</div>
+
+          <div class="editor-scroll" id="editor-scroll">
+            <div class="editor-inner">
+              <div class="doc-kind-row">
+                <div class="kind-tabs" role="tablist" aria-label="文稿类型">
+                  <button type="button" role="tab" data-kind="post" aria-selected="true">写文章</button>
+                  <button type="button" role="tab" data-kind="now" aria-selected="false">记近况</button>
+                  <button type="button" role="tab" data-kind="about" aria-selected="false">关于页</button>
+                </div>
+                <div class="doc-status-hint">
+                  <span class="doc-badge" id="editing-badge" hidden>编辑中</span>
+                  <span id="save-hint">本地自动暂存</span>
+                </div>
+              </div>
+
+              <!-- 稿纸抬头 -->
+              <div class="meta-paper" id="meta-paper">
+                <input
+                  id="input-title"
+                  class="title-input"
+                  type="text"
+                  placeholder="写一个标题……"
+                  autocomplete="off"
+                />
+                <input
+                  id="input-dek"
+                  class="dek-input"
+                  type="text"
+                  placeholder="一句导语（可选，会排在标题下面）"
+                  autocomplete="off"
+                />
+                <div class="meta-grid" id="meta-grid">
+                  <div class="meta-field" id="field-date">
+                    <label for="input-date">日期</label>
+                    <input id="input-date" class="mono-val" type="date" />
+                  </div>
+                  <div class="meta-field" id="field-slug">
+                    <label for="input-slug">路径</label>
+                    <input id="input-slug" class="mono-val" type="text" placeholder="自动生成，如 winter-notes" autocomplete="off" />
+                  </div>
+                  <div class="meta-field" id="field-tags">
+                    <label for="input-tags">标签</label>
+                    <input id="input-tags" type="text" placeholder="嵌入式、杂记" autocomplete="off" />
+                  </div>
+                  <div class="meta-field" id="field-signoff">
+                    <label for="input-signoff">落款</label>
+                    <input id="input-signoff" type="text" placeholder="写于广州，雨夜（可选）" autocomplete="off" />
+                  </div>
+                </div>
+                <div class="meta-extras" id="meta-extras">
+                  <label class="draft-toggle" id="draft-wrap">
+                    <input id="input-draft" type="checkbox" />
+                    <span>存为草稿（推到仓库，但不在博客公开显示）</span>
+                  </label>
+                  <button class="st-btn ghost danger" id="btn-delete" type="button" hidden>删除此篇</button>
+                </div>
+              </div>
+
+              <!-- 轻排版工具条 -->
+              <div class="editor-toolbar">
+                <div class="toolbar-tools" role="toolbar" aria-label="排版工具">
+                  <button class="tool-btn" type="button" data-action="image" title="选择或直接粘贴/拖拽图片">图片</button>
+                  <button class="tool-btn" type="button" data-action="video" title="插入本地视频、B站或 YouTube">视频</button>
+                  <button class="tool-btn" type="button" data-action="code" title="插入代码块">代码</button>
+                  <button class="tool-btn" type="button" data-action="math" title="插入数学公式">公式</button>
+                  <button class="tool-btn" type="button" data-action="quote" title="插入引用">引文</button>
+                  <button class="tool-btn" type="button" data-action="pull" title="插入居中大字引文">大字</button>
+                  <button class="tool-btn" type="button" data-action="em" title="中文着重号">着重</button>
+                  <button class="tool-btn" type="button" data-action="footnote" title="插入脚注（宽屏自动作侧注）">脚注</button>
+                  <button class="tool-btn" type="button" data-action="hr" title="插入 ⁂ 分隔符">分隔</button>
+                  <button class="tool-btn" type="button" data-action="details" title="插入折叠块">折叠</button>
+                </div>
+                <div class="toolbar-stats">
+                  <span id="stat-text">0 字 · 约 1 分钟</span>
+                  <button class="tool-btn" type="button" id="btn-export" title="下载为本地 .md 文件">导出 .md</button>
+                </div>
+              </div>
+
+              <!-- 待上传媒体清单 -->
+              <div class="media-tray" id="media-tray" hidden></div>
+
+              <!-- 正文 -->
+              <textarea
+                id="input-body"
+                class="body-input"
+                placeholder="从这里开始写吧。支持 Markdown、LaTeX 公式、代码块、脚注；截图可直接粘贴进来，图片和视频也可以拖到这里。"
+                spellcheck="false"
+              ></textarea>
+            </div>
+          </div>
+
+          <input id="file-image-picker" type="file" accept="image/*" multiple hidden />
+          <input id="file-video-picker" type="file" accept="video/mp4,video/webm,video/quicktime" hidden />
+        </section>
+
+        <!-- 右侧：高保真实时预览 -->
+        <section class="studio-preview-pane" id="preview-pane" aria-label="排版预览">
+          <div class="studio-preview" id="preview-root"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 左侧文稿抽屉 -->
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="studio-drawer" id="studio-drawer" aria-label="文稿目录">
+      <div class="drawer-head">
+        <h2>全部文稿</h2>
+        <div style="display:flex;gap:0.3rem;">
+          <button class="st-btn ghost" id="btn-refresh-list" type="button" title="从 GitHub 重新同步">同步</button>
+          <button class="st-btn ghost" id="btn-drawer-close" type="button" aria-label="关闭">✕</button>
+        </div>
+      </div>
+      <div class="drawer-actions">
+        <button class="st-btn" id="btn-new-post" type="button">＋ 新文章</button>
+        <button class="st-btn" id="btn-new-now" type="button">＋ 记近况</button>
+      </div>
+      <div class="drawer-search">
+        <input id="drawer-search" type="search" placeholder="筛选标题或文件名……" />
+      </div>
+      <div class="drawer-list" id="drawer-list">
+        <p class="drawer-empty">连接 GitHub 后，这里会列出仓库里的全部文章、草稿与近况，点击即可继续编辑。</p>
+      </div>
+    </aside>
+
+    <!-- GitHub 连接设置弹窗 -->
+    <div class="studio-modal-wrap" id="modal-settings" hidden>
+      <div class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <h3 id="settings-title">连接 GitHub 仓库</h3>
+        <p class="modal-lead">
+          钥匙（Token）仅保存在当前浏览器的本地存储里，只与 GitHub 官方接口通信，不经过任何第三方服务器。
+        </p>
+
+        <div class="token-guide">
+          <strong>如何生成一把只给本博客用的小钥匙：</strong>
+          <ol>
+            <li>
+              打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub Fine-grained Tokens</a>，名称填 <code>triwalt-blog</code>。
+            </li>
+            <li>Repository access 选 <strong>Only select repositories</strong> → 只勾选 <code>triwalt.github.io</code>。</li>
+            <li>Repository permissions 展开后，将 <code>Contents</code> 设为 <strong>Read and write</strong>（可选把 <code>Actions</code> 设为 <strong>Read-only</strong>，就能在发布后看到上线进度）。</li>
+          </ol>
+        </div>
+
+        <div class="form-row">
+          <label for="cfg-token">Personal Access Token</label>
+          <input id="cfg-token" type="password" placeholder="github_pat_…" autocomplete="off" />
+        </div>
+
+        <div class="form-row-inline">
+          <div class="form-row">
+            <label for="cfg-owner">用户名</label>
+            <input id="cfg-owner" type="text" value="Triwalt" />
+          </div>
+          <div class="form-row">
+            <label for="cfg-repo">仓库名</label>
+            <input id="cfg-repo" type="text" value="triwalt.github.io" />
+          </div>
+          <div class="form-row">
+            <label for="cfg-branch">分支</label>
+            <input id="cfg-branch" type="text" value="main" />
+          </div>
+        </div>
+
+        <div class="modal-feedback" id="settings-feedback"></div>
+
+        <div class="modal-footer">
+          <button class="st-btn ghost danger" id="btn-clear-token" type="button">清除本地钥匙</button>
+          <div class="modal-footer-right">
+            <button class="st-btn" id="btn-settings-cancel" type="button">取消</button>
+            <button class="st-btn primary" id="btn-settings-save" type="button">连接并保存</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 插入视频弹窗 -->
+    <div class="studio-modal-wrap" id="modal-video" hidden>
+      <div class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="video-title">
+        <h3 id="video-title">插入视频</h3>
+        <p class="modal-lead">可以直接上传短视频（建议 25 MB 以内），或贴入 B 站 / YouTube 链接。</p>
+
+        <div class="form-row">
+          <label for="vid-source">B 站链接 / BV 号，或 YouTube 链接</label>
+          <input id="vid-source" type="text" placeholder="例如 BV1xx411c7mD 或 https://www.bilibili.com/video/BV..." />
+        </div>
+        <div class="form-row">
+          <label for="vid-caption">视频说明（可选，会排在画面下方）</label>
+          <input id="vid-caption" type="text" placeholder="例如：板子第一次上电时的串口波形" style="font-family:var(--serif);" />
+        </div>
+
+        <div class="modal-footer">
+          <button class="st-btn" id="btn-pick-local-video" type="button">从本地选视频文件…</button>
+          <div class="modal-footer-right">
+            <button class="st-btn" id="btn-video-cancel" type="button">取消</button>
+            <button class="st-btn primary" id="btn-video-insert" type="button">插入</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 轻提示 -->
+    <div class="studio-toast" id="studio-toast" role="status" aria-live="polite"></div>
+
+    <script src="../scripts/studio.ts"></script>
+  </body>
+</html>

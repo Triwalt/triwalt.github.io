@@ -1,0 +1,51 @@
+---
+import 'katex/dist/katex.min.css';
+import Base from './Base.astro';
+import { dateCN, isoDate, type Post } from '../utils';
+
+interface Props {
+  post: Post;
+  minutes: number;
+  prev?: Post;
+  next?: Post;
+}
+const { post, minutes, prev, next } = Astro.props;
+const { title, description, date, updated, tags, signoff } = post.data;
+---
+<Base title={title} description={description} article>
+  <article>
+    <header class="post-header">
+      <a class="back" href="/">← 全部文章</a>
+      <h1>{title}</h1>
+      {description && <p class="dek">{description}</p>}
+      <div class="meta">
+        <span><time datetime={isoDate(date)}>{dateCN(date)}</time></span>
+        <span>约 {minutes} 分钟</span>
+        {updated && <span>修订于 <time datetime={isoDate(updated)}>{dateCN(updated)}</time></span>}
+        {tags.length > 0 && <span>{tags.join('、')}</span>}
+      </div>
+    </header>
+    <div class="prose">
+      <slot />
+    </div>
+    <footer class="post-end">
+      <span class="fleuron" aria-hidden="true">❦</span>
+      {signoff && <p class="signoff">{signoff}</p>}
+    </footer>
+  </article>
+  {(prev || next) && (
+    <nav class="post-nav" aria-label="上一篇和下一篇">
+      {next && (
+        <a class="newer" href={`/posts/${next.id}/`}>
+          <small>较新</small>{next.data.title}
+        </a>
+      )}
+      {prev && (
+        <a class="next" href={`/posts/${prev.id}/`}>
+          <small>较早</small>{prev.data.title}
+        </a>
+      )}
+    </nav>
+  )}
+  <script src="../scripts/prose.ts"></script>
+</Base>

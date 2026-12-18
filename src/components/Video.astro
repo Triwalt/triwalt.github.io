@@ -1,0 +1,37 @@
+---
+// 三种用法：
+//   <Video src="/media/xxx.mp4" poster="/media/xxx.jpg" caption="…" />   本地视频
+//   <Video bilibili="BV1xx411c7mD" caption="…" />                          B 站
+//   <Video youtube="dQw4w9WgXcQ" caption="…" />                            YouTube
+interface Props {
+  src?: string;
+  poster?: string;
+  bilibili?: string;
+  youtube?: string;
+  caption?: string;
+  wide?: boolean;
+  loop?: boolean;
+  autoplay?: boolean;
+}
+const { src, poster, bilibili, youtube, caption, wide = false, loop = false, autoplay = false } = Astro.props;
+---
+<figure class={wide ? 'wide' : undefined}>
+  {src && (
+    <video src={src} poster={poster} controls={!autoplay} preload="metadata" playsinline
+      loop={loop || autoplay} autoplay={autoplay} muted={autoplay}></video>
+  )}
+  {bilibili && (
+    <div class="video-frame">
+      <iframe src={`https://player.bilibili.com/player.html?bvid=${bilibili}&autoplay=0&high_quality=1`}
+        title={caption ?? 'Bilibili 视频'} loading="lazy" allowfullscreen
+        sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"></iframe>
+    </div>
+  )}
+  {youtube && (
+    <div class="video-frame">
+      <iframe src={`https://www.youtube-nocookie.com/embed/${youtube}`} title={caption ?? 'YouTube 视频'}
+        loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    </div>
+  )}
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>

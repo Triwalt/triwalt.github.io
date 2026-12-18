@@ -1,0 +1,23 @@
+---
+// MDX 里用：<Figure src={图} alt="…" caption="…" wide />
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+
+interface Props {
+  src: ImageMetadata | string;
+  alt?: string;
+  caption?: string;
+  wide?: boolean;
+  plain?: boolean;
+}
+const { src, alt = '', caption, wide = false, plain = false } = Astro.props;
+const cls = [wide && 'wide', plain && 'plain'].filter(Boolean).join(' ');
+---
+<figure class={cls || undefined}>
+  {typeof src === 'string'
+    ? <img src={src} alt={alt} loading="lazy" decoding="async" />
+    : <Image src={src} alt={alt} widths={wide ? [800, 1200, 1800] : [640, 1000, 1400]} sizes={wide ? '(min-width: 900px) 900px, 100vw' : '(min-width: 640px) 612px, 100vw'} />}
+  {(caption || Astro.slots.has('default')) && (
+    <figcaption>{caption}<slot /></figcaption>
+  )}
+</figure>

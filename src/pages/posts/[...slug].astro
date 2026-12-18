@@ -1,0 +1,19 @@
+---
+import { render } from 'astro:content';
+import Post from '../../layouts/Post.astro';
+import { getPosts, readingMinutes } from '../../utils';
+
+export async function getStaticPaths() {
+  const posts = await getPosts();
+  return posts.map((post, i) => ({
+    params: { slug: post.id },
+    props: { post, next: posts[i - 1], prev: posts[i + 1] },
+  }));
+}
+const { post, prev, next } = Astro.props;
+const { Content } = await render(post);
+const minutes = readingMinutes(post.body);
+---
+<Post post={post} minutes={minutes} prev={prev} next={next}>
+  <Content />
+</Post>
