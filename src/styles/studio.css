@@ -770,11 +770,17 @@ body.studio-body {
   font-weight: 600;
 }
 .studio-modal .modal-lead {
-  margin: 0 0 1.2rem;
-  font-family: var(--kai);
-  font-size: 0.88rem;
+  margin: 0 0 1.15rem;
+  font-size: 0.8rem;
   color: var(--muted);
-  line-height: 1.75;
+  line-height: 1.7;
+}
+.studio-modal .modal-lead code {
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  padding: 0.06rem 0.3rem;
+  background: var(--paper-deep);
+  border-radius: 3px;
 }
 .form-row {
   display: flex;

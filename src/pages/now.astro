@@ -6,10 +6,9 @@ import { dateCN, isoDate } from '../utils';
 const nows = (await getCollection('now')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 const items = await Promise.all(nows.map(async (n) => ({ n, Content: (await render(n)).Content })));
 ---
-<Base title="近况" description="最近在做的事，按时间倒着排。">
+<Base title="近况">
   <header class="post-header">
     <h1>近况</h1>
-    <p class="dek">最近在做什么、在读什么、在想什么。想起来就写一段，旧的不删。</p>
   </header>
   <div class="prose now-log">
     {items.map(({ n, Content }) => (

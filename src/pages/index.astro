@@ -21,13 +21,12 @@ const NowContent = latest ? (await render(latest)).Content : null;
       <h2 class="label" id="now-label">近况<span class="note">{dateShort(latest.data.date)}</span></h2>
       <div class="now-card">
         <NowContent />
-        <a class="more" href="/now/">以前的近况 →</a>
       </div>
     </section>
   )}
 
   <section aria-labelledby="posts-label">
-    <h2 class="label" id="posts-label">文章<span class="note">共 {posts.length} 篇</span></h2>
+    <h2 class="label" id="posts-label">文章</h2>
     <PostList posts={posts} />
   </section>
 </Base>

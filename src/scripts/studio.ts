@@ -219,11 +219,7 @@ function applyKindUI(kind: DocKind) {
   btnDelete.hidden = !remotePath || isAbout;
 
   inputBody.classList.toggle('kai-mode', isNow);
-  inputBody.placeholder = isNow
-    ? '记几句眼下的近况：在折腾什么，在读什么，或者只是窗外的一阵雨……'
-    : isAbout
-      ? '写一段关于自己和这个网站的介绍……'
-      : '从这里开始写吧。支持 Markdown、LaTeX 公式、代码块、脚注；截图可直接粘贴进来，图片和视频也可以拖到这里。';
+  inputBody.placeholder = isNow ? '近况……' : isAbout ? '关于……' : '正文……';
 
   if (isAbout && !inputTitle.value) inputTitle.value = '关于';
   if (!inputDate.value) inputDate.value = todayBeijing();
@@ -265,9 +261,9 @@ function updateConnUI() {
   connDot.classList.remove('ok', 'dirty');
   if (connected) {
     connDot.classList.add(dirty ? 'dirty' : 'ok');
-    connLabel.textContent = dirty ? '未发布' : cfg.owner;
+    connLabel.textContent = cfg.owner;
   } else {
-    connLabel.textContent = window.innerWidth <= 920 ? '连接' : '连接 GitHub';
+    connLabel.textContent = '连接';
   }
 }
 
@@ -302,7 +298,7 @@ function saveLocalDraftNow() {
     const t = new Date();
     const hh = String(t.getHours()).padStart(2, '0');
     const mm = String(t.getMinutes()).padStart(2, '0');
-    saveHint.textContent = `已暂存 ${hh}:${mm}`;
+    saveHint.textContent = `${hh}:${mm}`;
   } catch {
     saveHint.textContent = '本地暂存失败';
   }
@@ -329,7 +325,7 @@ function restoreLocalDraft() {
     inputDraft.checked = Boolean(d.draft);
     inputBody.value = d.body ?? '';
     applyKindUI((d.kind as DocKind) || 'post');
-    if (d.title || d.body) saveHint.textContent = '已恢复上次草稿';
+    saveHint.textContent = '';
   } catch {
     inputDate.value = todayBeijing();
     applyKindUI('post');
@@ -372,7 +368,7 @@ function escapeHtml(s: string): string {
 function renderPreview() {
   const body = inputBody.value;
   const stats = countStats(body);
-  statText.textContent = `${stats.chars} 字 · 约 ${stats.minutes} 分钟`;
+  statText.textContent = `${stats.chars} 字`;
 
   const mediaMap = buildMediaPreviewMap();
   const bodyHtml = body.trim() ? renderMarkdown(body, mediaMap) : '';
@@ -380,7 +376,7 @@ function renderPreview() {
   if (currentKind === 'now') {
     const dateVal = inputDate.value || todayBeijing();
     if (!bodyHtml) {
-      previewRoot.innerHTML = `<p class="preview-empty">在左侧记几句近况，这里会按首页样式实时呈现。</p>`;
+      previewRoot.innerHTML = '';
       return;
     }
     previewRoot.innerHTML = `
@@ -395,7 +391,7 @@ function renderPreview() {
   const title = inputTitle.value.trim();
   const dek = inputDek.value.trim();
   if (!title && !bodyHtml) {
-    previewRoot.innerHTML = `<p class="preview-empty">纸已铺好，落笔即见版式。</p>`;
+    previewRoot.innerHTML = '';
     return;
   }
 
@@ -425,7 +421,6 @@ function renderPreview() {
         ${dek ? `<p class="dek">${escapeHtml(dek)}</p>` : ''}
         <div class="meta">
           <span><time>${escapeHtml(formatDateCN(dateVal))}</time></span>
-          <span>约 ${stats.minutes} 分钟</span>
           ${tags.length ? `<span>${escapeHtml(tags.join('、'))}</span>` : ''}
           ${draftFlag}
         </div>
@@ -847,10 +842,10 @@ drawerSearch.addEventListener('input', renderDrawerList);
 
 async function refreshRemoteList(manual = false) {
   if (!cfg.token) {
-    drawerList.innerHTML = `<p class="drawer-empty">尚未连接 GitHub。点击右上角「连接 GitHub」填入钥匙后，即可在此同步全部文章与近况。</p>`;
+    drawerList.innerHTML = `<p class="drawer-empty">未连接 GitHub</p>`;
     return;
   }
-  drawerList.innerHTML = `<p class="drawer-empty">正在读取仓库文稿……</p>`;
+  drawerList.innerHTML = `<p class="drawer-empty">同步中……</p>`;
   try {
     const { posts, nows, hasAbout } = await listRepoMarkdownFiles(cfg);
     const loadedPosts = await Promise.all(

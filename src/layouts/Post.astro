@@ -15,12 +15,11 @@ const { title, description, date, updated, tags, signoff } = post.data;
 <Base title={title} description={description} article>
   <article>
     <header class="post-header">
-      <a class="back" href="/">← 全部文章</a>
+      <a class="back" href="/">← 返回</a>
       <h1>{title}</h1>
       {description && <p class="dek">{description}</p>}
       <div class="meta">
         <span><time datetime={isoDate(date)}>{dateCN(date)}</time></span>
-        <span>约 {minutes} 分钟</span>
         {updated && <span>修订于 <time datetime={isoDate(updated)}>{dateCN(updated)}</time></span>}
         {tags.length > 0 && <span>{tags.join('、')}</span>}
       </div>

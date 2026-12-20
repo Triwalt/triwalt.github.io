@@ -73,12 +73,11 @@ const thisYear = new Date().getFullYear();
         <slot />
       </main>
       <footer class="site-footer">
-        <p class="colophon">以思源宋体、Source Serif 与霞鹜文楷排印。</p>
-        <p>© {SITE.since === thisYear ? thisYear : `${SITE.since}–${thisYear}`} {SITE.author}　·　除特别注明，文字以 CC BY-NC 4.0 发布</p>
+        <p>© {SITE.since === thisYear ? thisYear : `${SITE.since}–${thisYear}`} {SITE.author}</p>
         <p class="links">
           <a href={SITE.github}>GitHub</a>
-          <a href="/rss.xml">RSS 订阅</a>
-          <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">回到页首 ↑</a>
+          <a href="/rss.xml">RSS</a>
+          <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">↑</a>
         </p>
       </footer>
     </div>

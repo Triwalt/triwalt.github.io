@@ -371,10 +371,7 @@ export function renderMarkdown(
     tools.className = 'code-tools';
     const tag = document.createElement('span');
     tag.textContent = lang;
-    const hint = document.createElement('span');
-    hint.textContent = '预览';
-    hint.style.opacity = '0.55';
-    tools.append(tag, hint);
+    tools.append(tag);
     pre.replaceWith(wrap);
     wrap.append(tools, pre);
   });

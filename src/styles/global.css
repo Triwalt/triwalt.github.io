@@ -245,16 +245,16 @@ main {
   color: var(--muted);
   font-size: 0.8rem;
   line-height: 1.9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.2rem;
 }
 .site-footer p { margin: 0; }
-.site-footer .colophon {
-  font-family: var(--kai);
-  font-size: 0.85rem;
-}
 .site-footer .links {
   display: flex;
   gap: 1.1rem;
-  margin-top: 0.6rem;
 }
 .site-footer a {
   color: var(--muted);
