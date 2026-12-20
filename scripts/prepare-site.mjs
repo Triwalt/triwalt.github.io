@@ -68,6 +68,14 @@ function syncExternalContent() {
     }
     fs.writeFileSync(ABOUT_FILE, about, 'utf8');
   }
+  fs.mkdirSync(GENERATED_DIR, { recursive: true });
+  const extFriends = path.join(contentDir, 'friends.json');
+  const genFriends = path.join(GENERATED_DIR, 'friends.json');
+  if (fs.existsSync(extFriends)) {
+    fs.copyFileSync(extFriends, genFriends);
+  } else if (!fs.existsSync(genFriends)) {
+    fs.writeFileSync(genFriends, '[]\n', 'utf8');
+  }
 }
 
 function parseMetaLight(raw) {
@@ -90,11 +98,11 @@ function parseMetaLight(raw) {
 function collectPublicTextAndHiddenSlugs() {
   const parts = [
     // 站点固定 UI、导航、中文日期、脚注、口令框与常用标点
-    'Hemios文章近况关于昼夜返回较新较早注回到正文修订于口令输入口令解锁口令不对复制已复制复制失败这一页走丢了回到首页证明。，、；：？！“”‘’（）《》【】—…·‐-0123456789〇一二三四五六七八九十年月日',
+    'Hemios文章近况友链关于昼夜返回较新较早注回到正文修订于口令输入口令解锁口令不对复制已复制复制失败这一页走丢了回到首页证明。，、；：？！“”‘’（）《》【】—…·‐-0123456789〇一二三四五六七八九十年月日',
   ];
 
-  // 加入 consts.ts 与所有静态页面的中文文案
-  for (const f of ['src/consts.ts', 'src/pages/index.astro', 'src/pages/now.astro', 'src/pages/404.astro', 'src/pages/about.md']) {
+  // 加入 consts.ts、友链数据与所有静态页面的中文文案
+  for (const f of ['src/consts.ts', 'src/pages/index.astro', 'src/pages/now.astro', 'src/pages/friends.astro', 'src/pages/404.astro', 'src/pages/about.md', 'src/generated/friends.json']) {
     const p = path.join(ROOT, f);
     if (fs.existsSync(p)) parts.push(fs.readFileSync(p, 'utf8'));
   }

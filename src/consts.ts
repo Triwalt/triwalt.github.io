@@ -11,5 +11,6 @@ export const SITE = {
 export const NAV = [
   { href: '/', label: '文章' },
   { href: '/now/', label: '近况' },
+  { href: '/friends/', label: '友链' },
   { href: '/about/', label: '关于' },
 ];
