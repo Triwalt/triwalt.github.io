@@ -91,11 +91,12 @@ export async function verifyConnection(cfg: RepoConfig): Promise<{
   };
 }
 
-/** 支持独立内容仓（posts/ now/ about.md）和单仓模式（src/content/...）自动识别 */
+/** 支持独立内容仓（posts/ now/ about.md site.json）和单仓模式（src/content/...）自动识别 */
 export async function listRepoMarkdownFiles(cfg: RepoConfig): Promise<{
   posts: RemoteFileEntry[];
   nows: RemoteFileEntry[];
   aboutPath: string | null;
+  sitePath: string | null;
   isSplitRepo: boolean;
 }> {
   const ref = await ghFetch<{ object: { sha: string } }>(
@@ -112,12 +113,15 @@ export async function listRepoMarkdownFiles(cfg: RepoConfig): Promise<{
   const posts: RemoteFileEntry[] = [];
   const nows: RemoteFileEntry[] = [];
   let aboutPath: string | null = null;
+  let sitePath: string | null = null;
 
   for (const item of tree.tree) {
     if (item.type !== 'blob') continue;
     if (isSplitRepo) {
       if (item.path === 'about.md') {
         aboutPath = 'about.md';
+      } else if (item.path === 'site.json') {
+        sitePath = 'site.json';
       } else if (/^posts\/.+\.(md|mdx)$/i.test(item.path)) {
         posts.push({
           path: item.path,
@@ -154,7 +158,7 @@ export async function listRepoMarkdownFiles(cfg: RepoConfig): Promise<{
     }
   }
   nows.sort((a, b) => b.name.localeCompare(a.name));
-  return { posts, nows, aboutPath, isSplitRepo };
+  return { posts, nows, aboutPath, sitePath, isSplitRepo };
 }
 
 export async function readFileContent(

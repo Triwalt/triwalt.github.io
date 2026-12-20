@@ -49,7 +49,12 @@ function syncExternalContent() {
     (fs.existsSync(path.resolve(ROOT, '../blog-content/posts'))
       ? path.resolve(ROOT, '../blog-content')
       : '');
+  fs.mkdirSync(GENERATED_DIR, { recursive: true });
+  const genFriends = path.join(GENERATED_DIR, 'friends.json');
+  const genSite = path.join(GENERATED_DIR, 'site.json');
   if (!contentDir || !fs.existsSync(contentDir)) {
+    if (!fs.existsSync(genFriends)) fs.writeFileSync(genFriends, '[]\n', 'utf8');
+    if (!fs.existsSync(genSite)) fs.writeFileSync(genSite, '{}\n', 'utf8');
     console.log('[prepare] 未指定外部内容目录，使用当前工作区 src/content/');
     return;
   }
@@ -69,13 +74,17 @@ function syncExternalContent() {
     }
     fs.writeFileSync(ABOUT_FILE, about, 'utf8');
   }
-  fs.mkdirSync(GENERATED_DIR, { recursive: true });
   const extFriends = path.join(contentDir, 'friends.json');
-  const genFriends = path.join(GENERATED_DIR, 'friends.json');
   if (fs.existsSync(extFriends)) {
     fs.copyFileSync(extFriends, genFriends);
   } else if (!fs.existsSync(genFriends)) {
     fs.writeFileSync(genFriends, '[]\n', 'utf8');
+  }
+  const extSite = path.join(contentDir, 'site.json');
+  if (fs.existsSync(extSite)) {
+    fs.copyFileSync(extSite, genSite);
+  } else if (!fs.existsSync(genSite)) {
+    fs.writeFileSync(genSite, '{}\n', 'utf8');
   }
 }
 
@@ -102,8 +111,8 @@ function collectPublicTextAndHiddenSlugs() {
     'Hemios文章近况友链关于昼夜返回较新较早注回到正文修订于口令输入口令解锁口令不对复制已复制复制失败这一页走丢了回到首页证明。，、；：？！“”‘’（）《》【】—…·‐-0123456789〇一二三四五六七八九十年月日',
   ];
 
-  // 加入 consts.ts、友链数据与所有静态页面的中文文案
-  for (const f of ['src/consts.ts', 'src/pages/index.astro', 'src/pages/now.astro', 'src/pages/friends.astro', 'src/pages/404.astro', 'src/pages/about.md', 'src/generated/friends.json']) {
+  // 加入 consts.ts、站点配置、友链数据与所有静态页面的中文文案
+  for (const f of ['src/consts.ts', 'src/generated/site.json', 'src/pages/index.astro', 'src/pages/now.astro', 'src/pages/friends.astro', 'src/pages/404.astro', 'src/pages/about.md', 'src/generated/friends.json']) {
     const p = path.join(ROOT, f);
     if (fs.existsSync(p)) parts.push(fs.readFileSync(p, 'utf8'));
   }

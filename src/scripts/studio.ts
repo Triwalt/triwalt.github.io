@@ -24,7 +24,7 @@ import {
   type RepoConfig,
 } from './studio-github';
 
-type DocKind = 'post' | 'now' | 'about';
+type DocKind = 'post' | 'now' | 'about' | 'site';
 type ViewMode = 'edit' | 'split' | 'preview';
 
 interface PendingMedia {
@@ -64,6 +64,7 @@ let currentKind: DocKind = 'post';
 let currentVis: Visibility = 'public';
 let remotePath: string | null = null;
 let remoteLayout: string | undefined;
+let remoteSiteExtra: Record<string, unknown> = {};
 let dirty = false;
 let slugTouched = false;
 let publishing = false;
@@ -108,6 +109,9 @@ const inputTags = $<HTMLInputElement>('input-tags');
 const inputSignoff = $<HTMLInputElement>('input-signoff');
 const inputPasscode = $<HTMLInputElement>('input-passcode');
 const bodyMirror = $<HTMLDivElement>('body-mirror');
+const bodyGrow = $<HTMLDivElement>('body-grow');
+const editorToolbar = $<HTMLDivElement>('editor-toolbar');
+const metaGrid = $<HTMLDivElement>('meta-grid');
 const inputBody = $<HTMLTextAreaElement>('input-body');
 const fieldDate = $<HTMLDivElement>('field-date');
 const fieldSlug = $<HTMLDivElement>('field-slug');
@@ -229,20 +233,27 @@ function applyKindUI(kind: DocKind) {
   const isPost = kind === 'post';
   const isNow = kind === 'now';
   const isAbout = kind === 'about';
+  const isSite = kind === 'site';
 
   inputTitle.hidden = isNow;
   inputDek.hidden = isNow;
-  fieldDate.hidden = isAbout;
+  metaGrid.hidden = isSite || isAbout;
+  fieldDate.hidden = isAbout || isSite;
   fieldSlug.hidden = !isPost;
   fieldTags.hidden = !isPost;
   fieldSignoff.hidden = !isPost;
   permWrap.hidden = !isPost;
-  metaExtras.hidden = isAbout;
-  btnDelete.hidden = !remotePath || isAbout;
+  metaExtras.hidden = isAbout || isSite;
+  editorToolbar.hidden = isSite;
+  bodyGrow.hidden = isSite;
+  btnDelete.hidden = !remotePath || isAbout || isSite;
 
+  inputTitle.placeholder = isSite ? '站名（如 Hemios）' : '标题';
+  inputDek.placeholder = isSite ? '主页标题下面那句话……' : '导语';
   inputBody.placeholder = isNow ? '近况……' : isAbout ? '关于……' : '正文……';
 
   if (isAbout && !inputTitle.value) inputTitle.value = '关于';
+  if (isSite && !inputTitle.value) inputTitle.value = 'Hemios';
   if (!inputDate.value) inputDate.value = todayBeijing();
 
   setVisibility(currentVis);
@@ -398,6 +409,19 @@ function renderPreview() {
       <section>
         <h2 class="label">近况<span class="note">${escapeHtml(formatDateShort(dateVal))}</span></h2>
         <div class="now-card">${bodyHtml}</div>
+      </section>
+    `;
+    previewPane.scrollTop = prevScrollTop;
+    return;
+  }
+
+  if (currentKind === 'site') {
+    const title = inputTitle.value.trim() || 'Hemios';
+    const tagline = inputDek.value.trim();
+    previewRoot.innerHTML = `
+      <section class="masthead">
+        <h1>${escapeHtml(title)}</h1>
+        ${tagline ? `<p class="tagline">${escapeHtml(tagline)}</p>` : ''}
       </section>
     `;
     previewPane.scrollTop = prevScrollTop;
@@ -820,6 +844,15 @@ document.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((btn) => {
       await openRemoteDoc('about', aboutPath);
       return;
     }
+    if (nextKind === 'site') {
+      if (!confirmDiscardIfDirty()) return;
+      if (connected && isSplitRepo) {
+        await openRemoteSiteConfig();
+      } else {
+        resetEditor('site');
+      }
+      return;
+    }
     if (remotePath) {
       if (!confirmDiscardIfDirty()) return;
       resetEditor(nextKind);
@@ -866,7 +899,7 @@ async function refreshRemoteList(manual = false) {
   }
   drawerList.innerHTML = `<p class="drawer-empty">同步中……</p>`;
   try {
-    const { posts, nows, aboutPath, isSplitRepo: split } = await listRepoMarkdownFiles(cfg);
+    const { posts, nows, aboutPath, sitePath, isSplitRepo: split } = await listRepoMarkdownFiles(cfg);
     isSplitRepo = split;
     const loadedPosts = await Promise.all(
       posts.map(async (f: RemoteFileEntry): Promise<RemoteDocItem> => {
@@ -908,6 +941,17 @@ async function refreshRemoteList(manual = false) {
     }));
 
     remoteDocs = [...loadedPosts, ...loadedNows];
+    if (sitePath) {
+      remoteDocs.push({
+        kind: 'site',
+        path: sitePath,
+        name: 'site.json',
+        title: '主页抬头',
+        date: '',
+        visibility: 'public',
+        hasPasscode: false,
+      });
+    }
     if (aboutPath) {
       remoteDocs.push({
         kind: 'about',
@@ -963,14 +1007,43 @@ function renderDrawerList() {
 
   appendSection('文章', filtered.filter((d) => d.kind === 'post'));
   appendSection('近况', filtered.filter((d) => d.kind === 'now'));
-  appendSection('页面', filtered.filter((d) => d.kind === 'about'));
+  appendSection('页面', filtered.filter((d) => d.kind === 'about' || d.kind === 'site'));
 
   if (drawerList.children.length === 0) {
     drawerList.innerHTML = `<p class="drawer-empty">无匹配文稿</p>`;
   }
 }
 
+async function openRemoteSiteConfig() {
+  showToast('加载中…', 0);
+  try {
+    let parsed: Record<string, unknown> = {};
+    try {
+      const { content } = await readFileContent(cfg, 'site.json');
+      parsed = JSON.parse(content);
+    } catch {
+      parsed = { title: 'Hemios', tagline: '嵌入式、无线通信，与一些长久的问题。' };
+    }
+    remotePath = 'site.json';
+    remoteSiteExtra = parsed;
+    dirty = false;
+    inputTitle.value = String(parsed.title ?? 'Hemios');
+    inputDek.value = String(parsed.tagline ?? '');
+    inputBody.value = '';
+    applyKindUI('site');
+    saveLocalDraftNow();
+    renderDrawerList();
+    showToast('已打开主页设置');
+  } catch (err) {
+    showToast(`加载失败：${escapeHtml(err instanceof Error ? err.message : String(err))}`, 4500);
+  }
+}
+
 async function openRemoteDoc(kind: DocKind, path: string) {
+  if (kind === 'site') {
+    await openRemoteSiteConfig();
+    return;
+  }
   showToast('加载中…', 0);
   try {
     const { content } = await readFileContent(cfg, path);
@@ -1091,6 +1164,21 @@ function buildOutput(): {
     };
   }
 
+  if (currentKind === 'site') {
+    const nextJson = {
+      ...remoteSiteExtra,
+      title: inputTitle.value.trim() || 'Hemios',
+      tagline: inputDek.value.trim(),
+    };
+    return {
+      targetPath: 'site.json',
+      markdown: JSON.stringify(nextJson, null, 2) + '\n',
+      commitMessage: 'site: 更新主页抬头',
+      liveUrl: '/',
+      needsRebuild: true,
+    };
+  }
+
   if (currentKind === 'about') {
     return {
       targetPath: isSplitRepo ? 'about.md' : 'src/pages/about.md',
@@ -1162,7 +1250,7 @@ async function publishNow() {
     inputTitle.focus();
     return;
   }
-  if (!inputBody.value.trim()) {
+  if (currentKind !== 'site' && !inputBody.value.trim()) {
     showToast('正文为空');
     inputBody.focus();
     return;

@@ -80,6 +80,7 @@ import { SITE } from '../consts';
                   <button type="button" role="tab" data-kind="post" aria-selected="true">文章</button>
                   <button type="button" role="tab" data-kind="now" aria-selected="false">近况</button>
                   <button type="button" role="tab" data-kind="about" aria-selected="false">关于</button>
+                  <button type="button" role="tab" data-kind="site" aria-selected="false">主页</button>
                 </div>
                 <div class="doc-status-hint">
                   <span class="doc-badge" id="editing-badge" hidden></span>
@@ -138,7 +139,7 @@ import { SITE } from '../consts';
               </div>
 
               <!-- 排版工具条 -->
-              <div class="editor-toolbar">
+              <div class="editor-toolbar" id="editor-toolbar">
                 <div class="toolbar-tools" role="toolbar" aria-label="排版工具">
                   <button class="tool-btn" type="button" data-action="image" title="插入图片（支持粘贴与拖拽）">图片</button>
                   <button class="tool-btn" type="button" data-action="video" title="插入视频">视频</button>
