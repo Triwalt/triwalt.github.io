@@ -24,7 +24,6 @@ jobs:
         uses: actions/checkout@v4
 
       - name: 检出私有内容仓
-        if: ${{ secrets.CONTENT_DEPLOY_KEY != '' }}
         uses: actions/checkout@v4
         with:
           repository: Triwalt/blog-content
@@ -45,7 +44,7 @@ jobs:
       - run: npm ci
       - name: 同步内容、子集化字体并构建
         env:
-          CONTENT_DIR: ${{ secrets.CONTENT_DEPLOY_KEY != '' && 'content-repo' || '' }}
+          CONTENT_DIR: content-repo
         run: npm run build
 
       - uses: actions/upload-pages-artifact@v3
