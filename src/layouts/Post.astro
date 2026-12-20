@@ -1,38 +1,73 @@
 ---
 import 'katex/dist/katex.min.css';
+import '../styles/font-mono.css';
 import Base from './Base.astro';
-import { dateCN, isoDate, type Post } from '../utils';
+import { dateCN, effectiveVisibility, isoDate, type Post } from '../utils';
+import { encryptHtml } from '../crypto';
 
 interface Props {
   post: Post;
-  minutes: number;
   prev?: Post;
   next?: Post;
 }
-const { post, minutes, prev, next } = Astro.props;
-const { title, description, date, updated, tags, signoff } = post.data;
+const { post, prev, next } = Astro.props;
+const { title, description, date, updated, tags, signoff, passcode } = post.data;
+const visibility = effectiveVisibility(post);
+const isUnlisted = visibility === 'unlisted';
+const isLocked = Boolean(passcode && passcode.trim().length > 0);
+const rawHtml = isLocked ? await Astro.slots.render('default') : '';
+const cipher = isLocked ? encryptHtml(rawHtml, passcode!.trim()) : '';
+const hasCode = /```|`<code|<pre/.test(post.body ?? '');
 ---
-<Base title={title} description={description} article>
+<Base
+  title={title}
+  description={isLocked ? undefined : description}
+  article
+  noindex={isUnlisted || isLocked}
+  loadMono={hasCode}
+>
   <article>
     <header class="post-header">
-      <a class="back" href="/">← 返回</a>
+      {!isUnlisted && <a class="back" href="/">← 返回</a>}
       <h1>{title}</h1>
-      {description && <p class="dek">{description}</p>}
+      {description && !isLocked && <p class="dek">{description}</p>}
       <div class="meta">
         <span><time datetime={isoDate(date)}>{dateCN(date)}</time></span>
         {updated && <span>修订于 <time datetime={isoDate(updated)}>{dateCN(updated)}</time></span>}
         {tags.length > 0 && <span>{tags.join('、')}</span>}
       </div>
     </header>
-    <div class="prose">
-      <slot />
-    </div>
-    <footer class="post-end">
-      <span class="fleuron" aria-hidden="true">❦</span>
-      {signoff && <p class="signoff">{signoff}</p>}
-    </footer>
+
+    {isLocked ? (
+      <>
+        <section class="lock-card" id="post-lock" data-slug={post.id}>
+          <form id="lock-form" autocomplete="off">
+            <input id="lock-input" type="password" placeholder="输入口令" required />
+            <button type="submit">解锁</button>
+          </form>
+          <p class="lock-err" id="lock-err" role="alert"></p>
+          <script type="application/json" id="lock-cipher" set:html={cipher}></script>
+        </section>
+        <div class="prose" id="post-prose" hidden></div>
+        <footer class="post-end" id="post-end" hidden>
+          <span class="end-rule" aria-hidden="true"></span>
+          {signoff && <p class="signoff">{signoff}</p>}
+        </footer>
+      </>
+    ) : (
+      <>
+        <div class="prose">
+          <slot />
+        </div>
+        <footer class="post-end">
+          <span class="end-rule" aria-hidden="true"></span>
+          {signoff && <p class="signoff">{signoff}</p>}
+        </footer>
+      </>
+    )}
   </article>
-  {(prev || next) && (
+
+  {!isUnlisted && (prev || next) && (
     <nav class="post-nav" aria-label="上一篇和下一篇">
       {next && (
         <a class="newer" href={`/posts/${next.id}/`}>

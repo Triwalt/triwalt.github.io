@@ -38,7 +38,7 @@ function enhanceCode() {
 
 // 侧注：屏幕够宽时，把脚注放到正文右边的空白里，对齐引用它的那一行
 function sidenotes() {
-  const prose = document.querySelector<HTMLElement>('.prose');
+  const prose = document.querySelector<HTMLElement>('.prose:not([hidden])');
   if (!prose) return;
   prose.querySelectorAll('.sidenote').forEach((n) => n.remove());
   const refs = [...prose.querySelectorAll<HTMLAnchorElement>('a[data-footnote-ref]')];
@@ -92,9 +92,103 @@ function wrapTables() {
   });
 }
 
-enhanceCode();
-wrapTables();
-sidenotes();
+function enhanceAll() {
+  enhanceCode();
+  wrapTables();
+  sidenotes();
+}
+
+// ---------- 口令文章解密（Web Crypto AES-256-GCM） ----------
+function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function decryptPayload(
+  payload: { iter: number; salt: string; iv: string; data: string },
+  passcode: string,
+): Promise<string> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(passcode), 'PBKDF2', false, ['deriveKey']);
+  const aesKey = await crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: b64ToBytes(payload.salt),
+      iterations: payload.iter,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt'],
+  );
+  const plainBuf = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: b64ToBytes(payload.iv) },
+    aesKey,
+    b64ToBytes(payload.data),
+  );
+  return new TextDecoder('utf-8').decode(plainBuf);
+}
+
+function activateInlineScripts(container: HTMLElement) {
+  container.querySelectorAll('script').forEach((old) => {
+    const next = document.createElement('script');
+    for (const attr of old.attributes) next.setAttribute(attr.name, attr.value);
+    next.textContent = old.textContent;
+    old.replaceWith(next);
+  });
+}
+
+function initLock() {
+  const lockBox = document.getElementById('post-lock');
+  if (!lockBox) return;
+  const slug = lockBox.dataset.slug || location.pathname;
+  const storageKey = `post_pass_${slug}`;
+  const cipherEl = document.getElementById('lock-cipher');
+  const form = document.getElementById('lock-form') as HTMLFormElement | null;
+  const input = document.getElementById('lock-input') as HTMLInputElement | null;
+  const errEl = document.getElementById('lock-err');
+  const proseEl = document.getElementById('post-prose');
+  const endEl = document.getElementById('post-end');
+  if (!cipherEl || !form || !input || !proseEl) return;
+
+  const payload = JSON.parse(cipherEl.textContent || '{}');
+
+  const tryUnlock = async (pass: string, silent = false) => {
+    try {
+      const html = await decryptPayload(payload, pass);
+      sessionStorage.setItem(storageKey, pass);
+      proseEl.innerHTML = html;
+      proseEl.hidden = false;
+      if (endEl) endEl.hidden = false;
+      lockBox.remove();
+      activateInlineScripts(proseEl);
+      enhanceAll();
+      return true;
+    } catch {
+      if (!silent && errEl) errEl.textContent = '口令不对';
+      return false;
+    }
+  };
+
+  const cached = sessionStorage.getItem(storageKey);
+  if (cached) {
+    tryUnlock(cached, true);
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (errEl) errEl.textContent = '';
+    const pass = input.value.trim();
+    if (!pass) return;
+    await tryUnlock(pass, false);
+  });
+}
+
+initLock();
+enhanceAll();
 document.fonts?.ready.then(sidenotes);
 window.addEventListener('load', sidenotes);
 let t: number | undefined;

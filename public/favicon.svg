@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="4" y="4" width="56" height="56" rx="6" fill="#a6402a"/><rect x="9" y="9" width="46" height="46" rx="3" fill="none" stroke="#f6f2ea" stroke-width="2"/><text x="32" y="44" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="34" fill="#f6f2ea">H</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="7" fill="#fcfcfb"/>
+  <g transform="translate(4 4)">
+    <line x1="5" y1="4.5" x2="5" y2="19.5" stroke="#17171a" stroke-width="1.85" stroke-linecap="round"/>
+    <line x1="19" y1="4.5" x2="19" y2="19.5" stroke="#17171a" stroke-width="1.85" stroke-linecap="round"/>
+    <path d="M5 12 C7.8 6.8, 9.8 6.8, 12 12 C14.2 17.2, 16.2 17.2, 19 12" stroke="#17171a" stroke-width="1.7" stroke-linecap="round"/>
+    <circle cx="5" cy="12" r="1.8" fill="#17171a"/>
+    <circle cx="19" cy="12" r="1.8" fill="#17171a"/>
+    <circle cx="12" cy="12" r="2.2" fill="#215066"/>
+  </g>
+</svg>

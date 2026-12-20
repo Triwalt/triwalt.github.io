@@ -1,13 +1,13 @@
 ---
-import '@fontsource-variable/source-serif-4/opsz.css';
-import '@fontsource-variable/source-serif-4/opsz-italic.css';
+import '@fontsource-variable/source-serif-4/wght.css';
+import '@fontsource-variable/source-serif-4/wght-italic.css';
 import '@fontsource/noto-serif-sc/400.css';
 import '@fontsource/noto-serif-sc/600.css';
-import 'lxgw-wenkai-screen-webfont/lxgwwenkaiscreen.css';
 import '@fontsource-variable/jetbrains-mono';
 import 'katex/dist/katex.min.css';
 import '../styles/global.css';
 import '../styles/studio.css';
+import Mark from '../components/Mark.astro';
 import { SITE } from '../consts';
 ---
 <!doctype html>
@@ -15,11 +15,11 @@ import { SITE } from '../consts';
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>案头 · {SITE.title}</title>
+    <title>写作 · {SITE.title}</title>
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1916" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
     <script is:inline>
       (() => {
         const saved = localStorage.getItem('theme');
@@ -29,13 +29,6 @@ import { SITE } from '../consts';
     </script>
   </head>
   <body class="studio-body">
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <filter id="seal-rough">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" />
-      </filter>
-    </svg>
-
     <div class="studio-shell" id="studio-shell" data-view="split" data-focus="false">
       <!-- 顶部栏 -->
       <header class="studio-bar">
@@ -43,7 +36,7 @@ import { SITE } from '../consts';
           <button class="st-btn" id="btn-drawer" type="button" title="文稿目录">文稿</button>
           <span class="studio-divider"></span>
           <a class="studio-brand" href="/" title={`回到 ${SITE.title}`}>
-            <span class="seal" aria-hidden="true">案头</span>
+            <Mark size={20} />
           </a>
         </div>
 
@@ -53,7 +46,7 @@ import { SITE } from '../consts';
             <button type="button" data-set-view="split" aria-pressed="true" class="hide-narrow">分栏</button>
             <button type="button" data-set-view="preview" aria-pressed="false">看</button>
           </div>
-          <button class="st-btn ghost hide-narrow" id="btn-focus" type="button" title="全屏专注写作（Esc 退出）">专注</button>
+          <button class="st-btn ghost hide-narrow" id="btn-focus" type="button" title="Esc 退出">专注</button>
         </div>
 
         <div class="studio-bar-right">
@@ -125,26 +118,33 @@ import { SITE } from '../consts';
                   </div>
                 </div>
                 <div class="meta-extras" id="meta-extras">
-                  <label class="draft-toggle" id="draft-wrap">
-                    <input id="input-draft" type="checkbox" />
-                    <span>草稿</span>
-                  </label>
+                  <div class="perm-controls" id="perm-wrap">
+                    <div class="perm-group" role="group" aria-label="可见权限">
+                      <button type="button" data-vis="public" aria-pressed="true">公开</button>
+                      <button type="button" data-vis="unlisted" aria-pressed="false">仅链接</button>
+                      <button type="button" data-vis="private" aria-pressed="false">私有</button>
+                    </div>
+                    <div class="passcode-field" id="passcode-wrap">
+                      <label for="input-passcode">口令</label>
+                      <input id="input-passcode" type="text" placeholder="留空不加密" autocomplete="off" />
+                    </div>
+                  </div>
                   <button class="st-btn ghost danger" id="btn-delete" type="button" hidden>删除</button>
                 </div>
               </div>
 
-              <!-- 轻排版工具条 -->
+              <!-- 排版工具条 -->
               <div class="editor-toolbar">
                 <div class="toolbar-tools" role="toolbar" aria-label="排版工具">
                   <button class="tool-btn" type="button" data-action="image" title="插入图片（支持粘贴与拖拽）">图片</button>
                   <button class="tool-btn" type="button" data-action="video" title="插入视频">视频</button>
                   <button class="tool-btn" type="button" data-action="code" title="代码块">代码</button>
-                  <button class="tool-btn" type="button" data-action="math" title="数学公式">公式</button>
+                  <button class="tool-btn" type="button" data-action="math" title="LaTeX 公式">公式</button>
+                  <button class="tool-btn" type="button" data-action="theorem" title="LaTeX 定理块">定理</button>
                   <button class="tool-btn" type="button" data-action="quote" title="引用">引文</button>
-                  <button class="tool-btn" type="button" data-action="pull" title="大字引文">大字</button>
                   <button class="tool-btn" type="button" data-action="em" title="着重号">着重</button>
                   <button class="tool-btn" type="button" data-action="footnote" title="脚注">脚注</button>
-                  <button class="tool-btn" type="button" data-action="hr" title="分隔符">分隔</button>
+                  <button class="tool-btn" type="button" data-action="hr" title="分隔线">分隔</button>
                   <button class="tool-btn" type="button" data-action="details" title="折叠块">折叠</button>
                 </div>
                 <div class="toolbar-stats">
@@ -170,7 +170,7 @@ import { SITE } from '../consts';
           <input id="file-video-picker" type="file" accept="video/mp4,video/webm,video/quicktime" hidden />
         </section>
 
-        <!-- 右侧：高保真实时预览 -->
+        <!-- 右侧：实时预览 -->
         <section class="studio-preview-pane" id="preview-pane" aria-label="排版预览">
           <div class="studio-preview" id="preview-root"></div>
         </section>
@@ -204,7 +204,7 @@ import { SITE } from '../consts';
       <div class="studio-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <h3 id="settings-title">GitHub</h3>
         <p class="modal-lead">
-          仅存于本地浏览器 · <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">创建 Token ↗</a>（需 <code>Contents: Read and write</code>）
+          仅存于本地浏览器 · <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">创建 Token ↗</a>（<code>blog-content</code> 需 <code>Contents: R/W</code>，<code>triwalt.github.io</code> 需 <code>Actions: R/W</code>）
         </p>
 
         <div class="form-row">
@@ -218,8 +218,8 @@ import { SITE } from '../consts';
             <input id="cfg-owner" type="text" value="Triwalt" />
           </div>
           <div class="form-row">
-            <label for="cfg-repo">仓库</label>
-            <input id="cfg-repo" type="text" value="triwalt.github.io" />
+            <label for="cfg-repo">内容仓</label>
+            <input id="cfg-repo" type="text" value="blog-content" />
           </div>
           <div class="form-row">
             <label for="cfg-branch">分支</label>

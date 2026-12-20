@@ -1,8 +1,9 @@
-// GitHub REST API v3 客户端：直连 Triwalt/triwalt.github.io，不经任何第三方服务器。
+// GitHub REST API v3 客户端：默认读写私有内容仓 Triwalt/blog-content，并可触发公开站部署。
 
 export interface RepoConfig {
   owner: string;
-  repo: string;
+  repo: string;      // 内容仓（默认 blog-content）
+  siteRepo: string;  // 公开站点仓（默认 triwalt.github.io）
   branch: string;
   token: string;
 }
@@ -16,7 +17,6 @@ export interface RemoteFileEntry {
 
 export interface CommitFileChange {
   path: string;
-  /** 文本文件用 utf-8，图片/视频二进制用 base64 */
   encoding: 'utf-8' | 'base64';
   content: string;
 }
@@ -35,9 +35,7 @@ export function decodeBase64Utf8(b64: string): string {
   const clean = b64.replace(/\s+/g, '');
   const bin = atob(clean);
   const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder('utf-8').decode(bytes);
 }
 
@@ -57,14 +55,8 @@ async function ghFetch<T>(cfg: RepoConfig, endpoint: string, init: RequestInit =
     'X-GitHub-Api-Version': '2022-11-28',
     ...(init.headers as Record<string, string> | undefined),
   };
-  if (cfg.token) {
-    headers.Authorization = `Bearer ${cfg.token}`;
-  }
-  const res = await fetch(`${API}${endpoint}`, {
-    ...init,
-    headers,
-    cache: 'no-store',
-  });
+  if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
+  const res = await fetch(`${API}${endpoint}`, { ...init, headers, cache: 'no-store' });
   if (!res.ok) {
     let detail = '';
     try {
@@ -73,10 +65,10 @@ async function ghFetch<T>(cfg: RepoConfig, endpoint: string, init: RequestInit =
     } catch {
       detail = res.statusText;
     }
-    if (res.status === 401) throw new Error('Token 无效或已过期，请检查权限设置。');
-    if (res.status === 403) throw new Error(`权限不足（403）：${detail || '请确认 Token 勾选了 Contents 读写权限。'}`);
-    if (res.status === 404) throw new Error(`未找到目标资源（404）：${detail || endpoint}`);
-    throw new Error(`GitHub 请求失败（${res.status}）：${detail}`);
+    if (res.status === 401) throw new Error('Token 无效或已过期');
+    if (res.status === 403) throw new Error(`权限不足（403）：${detail || '需 Contents: Read and write'}`);
+    if (res.status === 404) throw new Error(`未找到目标（404）：${detail || endpoint}`);
+    throw new Error(`请求失败（${res.status}）：${detail}`);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -99,11 +91,12 @@ export async function verifyConnection(cfg: RepoConfig): Promise<{
   };
 }
 
-/** 用 Git Tree 一次拿到所有文章与近况路径，减少 API 请求数 */
+/** 支持独立内容仓（posts/ now/ about.md）和单仓模式（src/content/...）自动识别 */
 export async function listRepoMarkdownFiles(cfg: RepoConfig): Promise<{
   posts: RemoteFileEntry[];
   nows: RemoteFileEntry[];
-  hasAbout: boolean;
+  aboutPath: string | null;
+  isSplitRepo: boolean;
 }> {
   const ref = await ghFetch<{ object: { sha: string } }>(
     cfg,
@@ -113,32 +106,55 @@ export async function listRepoMarkdownFiles(cfg: RepoConfig): Promise<{
     tree: Array<{ path: string; type: string; sha: string; size?: number }>;
   }>(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/trees/${ref.object.sha}?recursive=1`);
 
+  const hasLegacySrc = tree.tree.some((i) => i.path === 'astro.config.mjs');
+  const isSplitRepo = !hasLegacySrc;
+
   const posts: RemoteFileEntry[] = [];
   const nows: RemoteFileEntry[] = [];
-  let hasAbout = false;
+  let aboutPath: string | null = null;
 
   for (const item of tree.tree) {
     if (item.type !== 'blob') continue;
-    if (item.path === 'src/pages/about.md') {
-      hasAbout = true;
-    } else if (/^src\/content\/posts\/.+\.(md|mdx)$/i.test(item.path)) {
-      posts.push({
-        path: item.path,
-        name: item.path.replace(/^src\/content\/posts\//, ''),
-        sha: item.sha,
-        size: item.size ?? 0,
-      });
-    } else if (/^src\/content\/now\/.+\.md$/i.test(item.path)) {
-      nows.push({
-        path: item.path,
-        name: item.path.replace(/^src\/content\/now\//, ''),
-        sha: item.sha,
-        size: item.size ?? 0,
-      });
+    if (isSplitRepo) {
+      if (item.path === 'about.md') {
+        aboutPath = 'about.md';
+      } else if (/^posts\/.+\.(md|mdx)$/i.test(item.path)) {
+        posts.push({
+          path: item.path,
+          name: item.path.replace(/^posts\//, ''),
+          sha: item.sha,
+          size: item.size ?? 0,
+        });
+      } else if (/^now\/.+\.md$/i.test(item.path)) {
+        nows.push({
+          path: item.path,
+          name: item.path.replace(/^now\//, ''),
+          sha: item.sha,
+          size: item.size ?? 0,
+        });
+      }
+    } else {
+      if (item.path === 'src/pages/about.md') {
+        aboutPath = 'src/pages/about.md';
+      } else if (/^src\/content\/posts\/.+\.(md|mdx)$/i.test(item.path)) {
+        posts.push({
+          path: item.path,
+          name: item.path.replace(/^src\/content\/posts\//, ''),
+          sha: item.sha,
+          size: item.size ?? 0,
+        });
+      } else if (/^src\/content\/now\/.+\.md$/i.test(item.path)) {
+        nows.push({
+          path: item.path,
+          name: item.path.replace(/^src\/content\/now\//, ''),
+          sha: item.sha,
+          size: item.size ?? 0,
+        });
+      }
     }
   }
   nows.sort((a, b) => b.name.localeCompare(a.name));
-  return { posts, nows, hasAbout };
+  return { posts, nows, aboutPath, isSplitRepo };
 }
 
 export async function readFileContent(
@@ -146,19 +162,13 @@ export async function readFileContent(
   path: string,
 ): Promise<{ content: string; sha: string }> {
   const encodedPath = path.split('/').map(encodeURIComponent).join('/');
-  const data = await ghFetch<{ content: string; sha: string; encoding: string }>(
+  const data = await ghFetch<{ content: string; sha: string }>(
     cfg,
     `/repos/${cfg.owner}/${cfg.repo}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}`,
   );
-  return {
-    content: decodeBase64Utf8(data.content),
-    sha: data.sha,
-  };
+  return { content: decodeBase64Utf8(data.content), sha: data.sha };
 }
 
-/**
- * 单次原子提交：同时写入/更新 Markdown 与图片/视频二进制文件，并可同时删除旧路径。
- */
 export async function commitChanges(
   cfg: RepoConfig,
   opts: {
@@ -193,28 +203,15 @@ export async function commitChanges(
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content: file.content,
-          encoding: file.encoding,
-        }),
+        body: JSON.stringify({ content: file.content, encoding: file.encoding }),
       },
     );
-    treeEntries.push({
-      path: file.path,
-      mode: '100644',
-      type: 'blob',
-      sha: blob.sha,
-    });
+    treeEntries.push({ path: file.path, mode: '100644', type: 'blob', sha: blob.sha });
   }
 
   for (const delPath of opts.deletePaths ?? []) {
     if (opts.files.some((f) => f.path === delPath)) continue;
-    treeEntries.push({
-      path: delPath,
-      mode: '100644',
-      type: 'blob',
-      sha: null,
-    });
+    treeEntries.push({ path: delPath, mode: '100644', type: 'blob', sha: null });
   }
 
   const newTree = await ghFetch<{ sha: string }>(
@@ -223,10 +220,7 @@ export async function commitChanges(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        base_tree: baseTreeSha,
-        tree: treeEntries,
-      }),
+      body: JSON.stringify({ base_tree: baseTreeSha, tree: treeEntries }),
     },
   );
 
@@ -236,39 +230,48 @@ export async function commitChanges(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message: opts.message,
-        tree: newTree.sha,
-        parents: [parentSha],
-      }),
+      body: JSON.stringify({ message: opts.message, tree: newTree.sha, parents: [parentSha] }),
     },
   );
 
-  await ghFetch(
-    cfg,
-    `/repos/${cfg.owner}/${cfg.repo}/git/refs/heads/${cfg.branch}`,
-    {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sha: newCommit.sha, force: false }),
-    },
-  );
+  await ghFetch(cfg, `/repos/${cfg.owner}/${cfg.repo}/git/refs/heads/${cfg.branch}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sha: newCommit.sha, force: false }),
+  });
 
-  return {
-    commitSha: newCommit.sha,
-    commitUrl: newCommit.html_url,
-  };
+  return { commitSha: newCommit.sha, commitUrl: newCommit.html_url };
+}
+
+/** 双仓模式下，提交私有内容仓后主动触发公开站工作流重建 */
+export async function triggerSiteBuild(cfg: RepoConfig): Promise<boolean> {
+  const targetRepo = cfg.siteRepo || 'triwalt.github.io';
+  if (targetRepo === cfg.repo) return true;
+  try {
+    await ghFetch(
+      cfg,
+      `/repos/${cfg.owner}/${targetRepo}/actions/workflows/deploy.yml/dispatches`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ref: cfg.branch }),
+      },
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function getLatestDeployRun(cfg: RepoConfig): Promise<DeployRunStatus | null> {
+  const targetRepo = cfg.siteRepo || cfg.repo;
   try {
     const data = await ghFetch<{ workflow_runs: DeployRunStatus[] }>(
       cfg,
-      `/repos/${cfg.owner}/${cfg.repo}/actions/runs?branch=${encodeURIComponent(cfg.branch)}&per_page=1`,
+      `/repos/${cfg.owner}/${targetRepo}/actions/runs?branch=${encodeURIComponent(cfg.branch)}&per_page=1`,
     );
     return data.workflow_runs?.[0] ?? null;
   } catch {
-    // 如果 Token 未授 Actions: Read 权限，则静默降级
     return null;
   }
 }

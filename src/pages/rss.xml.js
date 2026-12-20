@@ -3,7 +3,7 @@ import { SITE } from '../consts';
 import { getPosts } from '../utils';
 
 export async function GET(context) {
-  const posts = await getPosts();
+  const posts = (await getPosts()).filter((p) => !p.data.passcode);
   return rss({
     title: SITE.title,
     description: SITE.description,

@@ -16,9 +16,12 @@ for (const p of posts) {
       {list.map((p) => (
         <li>
           <a href={`/posts/${p.id}/`}>
-            <span class="title">{p.data.title}</span>
+            <span class="title">
+              {p.data.title}
+              {p.data.passcode && <span class="lock-mark" aria-label="口令保护">· 口令</span>}
+            </span>
             <time datetime={isoDate(p.data.date)}>{dateShort(p.data.date)}</time>
-            {p.data.description && <span class="dek">{p.data.description}</span>}
+            {p.data.description && !p.data.passcode && <span class="dek">{p.data.description}</span>}
           </a>
         </li>
       ))}

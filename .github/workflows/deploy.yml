@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  repository_dispatch:
+    types: [content-updated]
 
 permissions:
   contents: read
@@ -18,16 +20,38 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: 检出博客框架
+        uses: actions/checkout@v4
+
+      - name: 检出私有内容仓
+        if: ${{ secrets.CONTENT_DEPLOY_KEY != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: Triwalt/blog-content
+          ssh-key: ${{ secrets.CONTENT_DEPLOY_KEY }}
+          path: content-repo
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+
+      - name: 缓存思源宋体源字体
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/triwalt-blog-fonts
+          key: noto-serif-sc-wght-v1
+
       - run: npm ci
-      - run: npm run build
+      - name: 同步内容、子集化字体并构建
+        env:
+          CONTENT_DIR: ${{ secrets.CONTENT_DEPLOY_KEY != '' && 'content-repo' || '' }}
+        run: npm run build
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
   deploy:
     needs: build
     runs-on: ubuntu-latest

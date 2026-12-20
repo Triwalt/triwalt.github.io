@@ -2,3 +2,11 @@ node_modules/
 dist/
 .astro/
 .DS_Store
+public/fonts/
+public/media/*
+!public/media/.gitkeep
+src/generated/
+src/content/posts/*
+!src/content/posts/.gitkeep
+src/content/now/*
+!src/content/now/.gitkeep

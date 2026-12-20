@@ -9,6 +9,7 @@ import {
   serializePost,
   slugify,
   todayBeijing,
+  type Visibility,
 } from './studio-markdown';
 import {
   arrayBufferToBase64,
@@ -16,6 +17,7 @@ import {
   getLatestDeployRun,
   listRepoMarkdownFiles,
   readFileContent,
+  triggerSiteBuild,
   verifyConnection,
   type CommitFileChange,
   type RemoteFileEntry,
@@ -26,8 +28,8 @@ type DocKind = 'post' | 'now' | 'about';
 type ViewMode = 'edit' | 'split' | 'preview';
 
 interface PendingMedia {
-  publicUrl: string; // e.g. /media/2026-12/1734500-img.png
-  repoPath: string; // e.g. public/media/2026-12/1734500-img.png
+  publicUrl: string;
+  repoPath: string;
   blobUrl: string;
   base64: string;
   name: string;
@@ -40,24 +42,27 @@ interface RemoteDocItem {
   name: string;
   title: string;
   date: string;
-  draft: boolean;
+  visibility: Visibility;
+  hasPasscode: boolean;
 }
 
-const STORAGE_CFG = 'triwalt_studio_cfg_v1';
-const STORAGE_DRAFT = 'triwalt_studio_draft_v1';
+const STORAGE_CFG = 'triwalt_studio_cfg_v2';
+const STORAGE_DRAFT = 'triwalt_studio_draft_v2';
 
 const DEFAULT_CFG: RepoConfig = {
   owner: 'Triwalt',
-  repo: 'triwalt.github.io',
+  repo: 'blog-content',
+  siteRepo: 'triwalt.github.io',
   branch: 'main',
   token: '',
 };
 
-// 状态
 let cfg: RepoConfig = loadConfig();
 let connected = false;
+let isSplitRepo = true;
 let currentKind: DocKind = 'post';
-let remotePath: string | null = null; // 正在编辑的已有文件路径
+let currentVis: Visibility = 'public';
+let remotePath: string | null = null;
 let remoteLayout: string | undefined;
 let dirty = false;
 let slugTouched = false;
@@ -67,7 +72,6 @@ let deployPollTimer: number | null = null;
 const pendingMedia = new Map<string, PendingMedia>();
 let remoteDocs: RemoteDocItem[] = [];
 
-// DOM 元素
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const shell = $<HTMLDivElement>('studio-shell');
 const btnDrawer = $<HTMLButtonElement>('btn-drawer');
@@ -102,13 +106,14 @@ const inputDate = $<HTMLInputElement>('input-date');
 const inputSlug = $<HTMLInputElement>('input-slug');
 const inputTags = $<HTMLInputElement>('input-tags');
 const inputSignoff = $<HTMLInputElement>('input-signoff');
-const inputDraft = $<HTMLInputElement>('input-draft');
+const inputPasscode = $<HTMLInputElement>('input-passcode');
 const inputBody = $<HTMLTextAreaElement>('input-body');
 const fieldDate = $<HTMLDivElement>('field-date');
 const fieldSlug = $<HTMLDivElement>('field-slug');
 const fieldTags = $<HTMLDivElement>('field-tags');
 const fieldSignoff = $<HTMLDivElement>('field-signoff');
-const draftWrap = $<HTMLLabelElement>('draft-wrap');
+const permWrap = $<HTMLDivElement>('perm-wrap');
+const passcodeWrap = $<HTMLDivElement>('passcode-wrap');
 const metaExtras = $<HTMLDivElement>('meta-extras');
 const btnDelete = $<HTMLButtonElement>('btn-delete');
 const statText = $<HTMLSpanElement>('stat-text');
@@ -117,7 +122,6 @@ const mediaTray = $<HTMLDivElement>('media-tray');
 const imagePicker = $<HTMLInputElement>('file-image-picker');
 const videoPicker = $<HTMLInputElement>('file-video-picker');
 
-// 设置弹窗
 const modalSettings = $<HTMLDivElement>('modal-settings');
 const cfgToken = $<HTMLInputElement>('cfg-token');
 const cfgOwner = $<HTMLInputElement>('cfg-owner');
@@ -128,7 +132,6 @@ const btnSettingsSave = $<HTMLButtonElement>('btn-settings-save');
 const btnSettingsCancel = $<HTMLButtonElement>('btn-settings-cancel');
 const btnClearToken = $<HTMLButtonElement>('btn-clear-token');
 
-// 视频弹窗
 const modalVideo = $<HTMLDivElement>('modal-video');
 const vidSource = $<HTMLInputElement>('vid-source');
 const vidCaption = $<HTMLInputElement>('vid-caption');
@@ -136,7 +139,6 @@ const btnPickLocalVideo = $<HTMLButtonElement>('btn-pick-local-video');
 const btnVideoCancel = $<HTMLButtonElement>('btn-video-cancel');
 const btnVideoInsert = $<HTMLButtonElement>('btn-video-insert');
 
-// Toast
 const toastEl = $<HTMLDivElement>('studio-toast');
 let toastTimer: number | null = null;
 
@@ -162,7 +164,6 @@ function saveConfig(next: RepoConfig) {
   localStorage.setItem(STORAGE_CFG, JSON.stringify(cfg));
 }
 
-// ---------- 主题切换 ----------
 function syncThemeBtn() {
   const dark = document.documentElement.dataset.theme === 'dark';
   btnTheme.querySelector<HTMLElement>('.to-dark')!.hidden = dark;
@@ -177,7 +178,6 @@ btnTheme.addEventListener('click', () => {
   syncThemeBtn();
 });
 
-// ---------- 视图模式 & 专注模式 ----------
 function setView(mode: ViewMode) {
   shell.dataset.view = mode;
   document.querySelectorAll<HTMLButtonElement>('[data-set-view]').forEach((btn) => {
@@ -197,7 +197,27 @@ function setFocus(on: boolean) {
 btnFocus.addEventListener('click', () => setFocus(shell.dataset.focus !== 'true'));
 btnFocusExit.addEventListener('click', () => setFocus(false));
 
-// ---------- 文稿类型 UI 切换 ----------
+function setVisibility(vis: Visibility) {
+  currentVis = vis;
+  document.querySelectorAll<HTMLButtonElement>('[data-vis]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.vis === vis));
+  });
+  passcodeWrap.hidden = vis === 'private';
+  updatePublishLabel();
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-vis]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setVisibility(btn.dataset.vis as Visibility);
+    markDirty();
+  });
+});
+
+function autoResizeBody() {
+  inputBody.style.height = 'auto';
+  inputBody.style.height = `${Math.max(380, inputBody.scrollHeight)}px`;
+}
+
 function applyKindUI(kind: DocKind) {
   currentKind = kind;
   document.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => {
@@ -214,16 +234,16 @@ function applyKindUI(kind: DocKind) {
   fieldSlug.hidden = !isPost;
   fieldTags.hidden = !isPost;
   fieldSignoff.hidden = !isPost;
-  draftWrap.hidden = !isPost;
+  permWrap.hidden = !isPost;
   metaExtras.hidden = isAbout;
   btnDelete.hidden = !remotePath || isAbout;
 
-  inputBody.classList.toggle('kai-mode', isNow);
   inputBody.placeholder = isNow ? '近况……' : isAbout ? '关于……' : '正文……';
 
   if (isAbout && !inputTitle.value) inputTitle.value = '关于';
   if (!inputDate.value) inputDate.value = todayBeijing();
 
+  setVisibility(currentVis);
   autoResizeBody();
   updatePublishLabel();
   updateBadges();
@@ -232,15 +252,15 @@ function applyKindUI(kind: DocKind) {
 
 function updatePublishLabel() {
   if (publishing) {
-    btnPublish.textContent = '发布中…';
+    btnPublish.textContent = '提交中…';
     btnPublish.disabled = true;
     return;
   }
   btnPublish.disabled = false;
-  if (currentKind === 'post' && inputDraft.checked) {
-    btnPublish.textContent = '存草稿';
+  if (currentKind === 'post' && currentVis === 'private') {
+    btnPublish.textContent = '保存私有';
   } else if (remotePath) {
-    btnPublish.textContent = '更新发布';
+    btnPublish.textContent = '更新';
   } else {
     btnPublish.textContent = '发布';
   }
@@ -249,7 +269,7 @@ function updatePublishLabel() {
 function updateBadges() {
   if (remotePath) {
     editingBadge.hidden = false;
-    editingBadge.textContent = remotePath.replace(/^src\/(content\/posts|content\/now|pages)\//, '');
+    editingBadge.textContent = remotePath.replace(/^(src\/(content\/posts|content\/now|pages)|posts|now)\//, '');
   } else {
     editingBadge.hidden = true;
   }
@@ -261,20 +281,16 @@ function updateConnUI() {
   connDot.classList.remove('ok', 'dirty');
   if (connected) {
     connDot.classList.add(dirty ? 'dirty' : 'ok');
-    connLabel.textContent = cfg.owner;
+    connLabel.textContent = cfg.repo;
   } else {
     connLabel.textContent = '连接';
   }
 }
 
-// ---------- 本地自动暂存 ----------
 let draftSaveTimer: number | null = null;
 function scheduleLocalDraftSave() {
   if (draftSaveTimer) window.clearTimeout(draftSaveTimer);
-  saveHint.textContent = '暂存中…';
-  draftSaveTimer = window.setTimeout(() => {
-    saveLocalDraftNow();
-  }, 450);
+  draftSaveTimer = window.setTimeout(saveLocalDraftNow, 450);
 }
 
 function saveLocalDraftNow() {
@@ -289,19 +305,16 @@ function saveLocalDraftNow() {
     slug: inputSlug.value,
     tags: inputTags.value,
     signoff: inputSignoff.value,
-    draft: inputDraft.checked,
+    visibility: currentVis,
+    passcode: inputPasscode.value,
     body: inputBody.value,
     savedAt: Date.now(),
   };
   try {
     localStorage.setItem(STORAGE_DRAFT, JSON.stringify(payload));
     const t = new Date();
-    const hh = String(t.getHours()).padStart(2, '0');
-    const mm = String(t.getMinutes()).padStart(2, '0');
-    saveHint.textContent = `${hh}:${mm}`;
-  } catch {
-    saveHint.textContent = '本地暂存失败';
-  }
+    saveHint.textContent = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+  } catch {}
 }
 
 function restoreLocalDraft() {
@@ -322,7 +335,8 @@ function restoreLocalDraft() {
     inputSlug.value = d.slug ?? '';
     inputTags.value = d.tags ?? '';
     inputSignoff.value = d.signoff ?? '';
-    inputDraft.checked = Boolean(d.draft);
+    currentVis = (d.visibility as Visibility) || 'public';
+    inputPasscode.value = d.passcode ?? '';
     inputBody.value = d.body ?? '';
     applyKindUI((d.kind as DocKind) || 'post');
     saveHint.textContent = '';
@@ -332,12 +346,6 @@ function restoreLocalDraft() {
   }
 }
 
-function autoResizeBody() {
-  inputBody.style.height = 'auto';
-  inputBody.style.height = `${Math.max(380, inputBody.scrollHeight)}px`;
-}
-
-// ---------- 实时排版预览 ----------
 let previewTimer: number | null = null;
 function schedulePreview() {
   if (previewTimer) window.clearTimeout(previewTimer);
@@ -408,11 +416,16 @@ function renderPreview() {
     return;
   }
 
-  // 文章预览：1:1 复现 Post.astro 结构
   const dateVal = inputDate.value || todayBeijing();
   const tags = parseTagsInput(inputTags.value);
   const signoff = inputSignoff.value.trim();
-  const draftFlag = inputDraft.checked ? '<span>草稿</span>' : '';
+  const permNote =
+    currentVis === 'private'
+      ? '<span>私有</span>'
+      : currentVis === 'unlisted'
+        ? '<span>仅链接</span>'
+        : '';
+  const lockNote = currentVis !== 'private' && inputPasscode.value.trim() ? '<span>口令保护</span>' : '';
 
   previewRoot.innerHTML = `
     <article>
@@ -422,19 +435,19 @@ function renderPreview() {
         <div class="meta">
           <span><time>${escapeHtml(formatDateCN(dateVal))}</time></span>
           ${tags.length ? `<span>${escapeHtml(tags.join('、'))}</span>` : ''}
-          ${draftFlag}
+          ${permNote}
+          ${lockNote}
         </div>
       </header>
       <div class="prose">${bodyHtml}</div>
       <footer class="post-end">
-        <span class="fleuron" aria-hidden="true">❦</span>
+        <span class="end-rule" aria-hidden="true"></span>
         ${signoff ? `<p class="signoff">${escapeHtml(signoff)}</p>` : ''}
       </footer>
     </article>
   `;
 }
 
-// ---------- 输入绑定 ----------
 function markDirty() {
   dirty = true;
   autoResizeBody();
@@ -453,15 +466,10 @@ inputSlug.addEventListener('input', () => {
   slugTouched = inputSlug.value.trim().length > 0;
   markDirty();
 });
-[inputDek, inputDate, inputTags, inputSignoff, inputBody].forEach((el) => {
+[inputDek, inputDate, inputTags, inputSignoff, inputPasscode, inputBody].forEach((el) => {
   el.addEventListener('input', markDirty);
 });
-inputDraft.addEventListener('change', () => {
-  updatePublishLabel();
-  markDirty();
-});
 
-// 轻微同步滚动比例
 let syncingScroll = false;
 editorScroll.addEventListener('scroll', () => {
   if (syncingScroll || shell.dataset.view !== 'split') return;
@@ -475,14 +483,12 @@ editorScroll.addEventListener('scroll', () => {
   });
 });
 
-// ---------- 文本插入工具 ----------
 function insertAtCursor(before: string, after = '', placeholder = '') {
   const ta = inputBody;
   const start = ta.selectionStart;
   const end = ta.selectionEnd;
   const selected = ta.value.slice(start, end) || placeholder;
-  const next = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
-  ta.value = next;
+  ta.value = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
   ta.focus();
   const selStart = start + before.length;
   ta.setSelectionRange(selStart, selStart + selected.length);
@@ -505,8 +511,7 @@ function insertBlock(snippet: string) {
 
 document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    const act = btn.dataset.action;
-    switch (act) {
+    switch (btn.dataset.action) {
       case 'image':
         imagePicker.click();
         break;
@@ -514,25 +519,22 @@ document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
         openVideoModal();
         break;
       case 'code':
-        insertAtCursor('\n```python\n', '\n```\n', '# 在这里写代码');
+        insertAtCursor('\n```python\n', '\n```\n', '# code');
         break;
       case 'math': {
         const sel = inputBody.value.slice(inputBody.selectionStart, inputBody.selectionEnd);
-        if (sel && !sel.includes('\n')) {
-          insertAtCursor('$', '$', sel);
-        } else {
-          insertAtCursor('\n$$\n', '\n$$\n', 'E = mc^2');
-        }
+        if (sel && !sel.includes('\n')) insertAtCursor('$', '$', sel);
+        else insertAtCursor('\n$$\n', '\n$$\n', 'E = mc^2');
         break;
       }
-      case 'quote':
-        insertAtCursor('\n> ', '\n', '写一段引文……');
+      case 'theorem':
+        insertBlock('<div class="theorem" data-title="定理">\n\n在此书写命题或推导，支持 $LaTeX$ 公式。\n\n</div>');
         break;
-      case 'pull':
-        insertAtCursor('\n<p class="pull">', '</p>\n', '一句想单独留白的话');
+      case 'quote':
+        insertAtCursor('\n> ', '\n', '引文');
         break;
       case 'em':
-        insertAtCursor('*', '*', '着重文字');
+        insertAtCursor('*', '*', '着重');
         break;
       case 'footnote': {
         const matches = [...inputBody.value.matchAll(/\[\^(\d+)\]/g)].map((m) => Number(m[1]));
@@ -541,9 +543,9 @@ document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
         const val = inputBody.value;
         const inserted = val.slice(0, pos) + `[^${nextNum}]` + val.slice(pos);
         const suffix = inserted.endsWith('\n') ? '' : '\n';
-        inputBody.value = `${inserted}${suffix}\n[^${nextNum}]: 写下这条注脚。\n`;
+        inputBody.value = `${inserted}${suffix}\n[^${nextNum}]: 注脚内容\n`;
         inputBody.focus();
-        inputBody.setSelectionRange(inputBody.value.length - 7, inputBody.value.length - 1);
+        inputBody.setSelectionRange(inputBody.value.length - 5, inputBody.value.length - 1);
         markDirty();
         break;
       }
@@ -551,13 +553,12 @@ document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
         insertBlock('---');
         break;
       case 'details':
-        insertBlock('<details>\n<summary>展开补充</summary>\n\n这里写折叠起来的内容。\n\n</details>');
+        insertBlock('<details>\n<summary>展开</summary>\n\n内容\n\n</details>');
         break;
     }
   });
 });
 
-// 正文 Tab 缩进
 inputBody.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') {
     e.preventDefault();
@@ -569,7 +570,6 @@ inputBody.addEventListener('keydown', (e) => {
   }
 });
 
-// ---------- 图片与视频处理（粘贴 / 拖拽 / 选择） ----------
 function renderMediaTray() {
   if (pendingMedia.size === 0) {
     mediaTray.hidden = true;
@@ -584,7 +584,6 @@ function renderMediaTray() {
     chip.innerHTML = `<span>${item.kind === 'video' ? '▶' : '▣'} ${escapeHtml(item.name)}</span>`;
     const rm = document.createElement('button');
     rm.type = 'button';
-    rm.title = '取消待上传（不删除正文文字）';
     rm.textContent = '×';
     rm.addEventListener('click', () => {
       URL.revokeObjectURL(item.blobUrl);
@@ -601,27 +600,28 @@ async function addLocalMediaFile(file: File, caption = '') {
   const isVideo = file.type.startsWith('video/');
   const isImage = file.type.startsWith('image/');
   if (!isImage && !isVideo) {
-    showToast('目前支持插入图片或 MP4 / WebM 视频。');
+    showToast('仅支持图片或 MP4 / WebM 视频');
     return;
   }
   if (file.size > 30 * 1024 * 1024) {
-    showToast('文件超过 30 MB，建议压缩后再上传，或通过 B 站 / YouTube 嵌入。', 4500);
+    showToast('文件超过 30 MB，建议压缩或改用外链', 4500);
     return;
   }
 
   const ym = (inputDate.value || todayBeijing()).slice(0, 7);
   const rawExt = file.name.split('.').pop()?.toLowerCase() || (isVideo ? 'mp4' : 'png');
   const ext = rawExt.replace(/[^a-z0-9]/g, '') || (isVideo ? 'mp4' : 'png');
-  const stem = file.name
-    .replace(/\.[^.]+$/, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 28) || (isVideo ? 'video' : 'image');
+  const stem =
+    file.name
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 28) || (isVideo ? 'video' : 'image');
   const stamp = Date.now().toString(36).slice(-5);
   const fileName = `${stem}-${stamp}.${ext}`;
   const publicUrl = `/media/${ym}/${fileName}`;
-  const repoPath = `public/media/${ym}/${fileName}`;
+  const repoPath = isSplitRepo ? `media/${ym}/${fileName}` : `public/media/${ym}/${fileName}`;
 
   const buf = await file.arrayBuffer();
   const base64 = arrayBufferToBase64(buf);
@@ -645,14 +645,11 @@ async function addLocalMediaFile(file: File, caption = '') {
     const fc = cap ? `\n  <figcaption>${escapeHtml(cap)}</figcaption>` : '';
     insertBlock(`<figure>\n  <video src="${publicUrl}" controls preload="metadata" playsinline></video>${fc}\n</figure>`);
   }
-  showToast(`已插入「${fileName}」，发布时将自动一并上传。`);
+  showToast(`已插入 ${fileName}`);
 }
 
 imagePicker.addEventListener('change', async () => {
-  const files = [...(imagePicker.files ?? [])];
-  for (const f of files) {
-    await addLocalMediaFile(f);
-  }
+  for (const f of [...(imagePicker.files ?? [])]) await addLocalMediaFile(f);
   imagePicker.value = '';
 });
 
@@ -666,11 +663,9 @@ videoPicker.addEventListener('change', async () => {
   videoPicker.value = '';
 });
 
-// 粘贴截图/图片
 inputBody.addEventListener('paste', async (e) => {
-  const items = [...(e.clipboardData?.items ?? [])];
   const mediaFiles: File[] = [];
-  for (const item of items) {
+  for (const item of [...(e.clipboardData?.items ?? [])]) {
     if (item.kind === 'file' && (item.type.startsWith('image/') || item.type.startsWith('video/'))) {
       const f = item.getAsFile();
       if (f) mediaFiles.push(f);
@@ -678,13 +673,10 @@ inputBody.addEventListener('paste', async (e) => {
   }
   if (mediaFiles.length > 0) {
     e.preventDefault();
-    for (const f of mediaFiles) {
-      await addLocalMediaFile(f);
-    }
+    for (const f of mediaFiles) await addLocalMediaFile(f);
   }
 });
 
-// 拖拽图片/视频到编辑区
 let dragDepth = 0;
 editorPane.addEventListener('dragenter', (e) => {
   if (!e.dataTransfer?.types.includes('Files')) return;
@@ -693,8 +685,7 @@ editorPane.addEventListener('dragenter', (e) => {
   dropOverlay.hidden = false;
 });
 editorPane.addEventListener('dragover', (e) => {
-  if (!e.dataTransfer?.types.includes('Files')) return;
-  e.preventDefault();
+  if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
 });
 editorPane.addEventListener('dragleave', () => {
   dragDepth = Math.max(0, dragDepth - 1);
@@ -704,15 +695,11 @@ editorPane.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   dropOverlay.hidden = true;
-  const files = [...(e.dataTransfer?.files ?? [])];
-  for (const f of files) {
-    if (f.type.startsWith('image/') || f.type.startsWith('video/')) {
-      await addLocalMediaFile(f);
-    }
+  for (const f of [...(e.dataTransfer?.files ?? [])]) {
+    if (f.type.startsWith('image/') || f.type.startsWith('video/')) await addLocalMediaFile(f);
   }
 });
 
-// ---------- 插入视频弹窗 ----------
 function openVideoModal() {
   vidSource.value = '';
   vidCaption.value = '';
@@ -730,12 +717,8 @@ modalVideo.addEventListener('click', (e) => {
 btnVideoInsert.addEventListener('click', () => {
   const raw = vidSource.value.trim();
   const cap = vidCaption.value.trim();
-  if (!raw) {
-    showToast('请贴入 B 站 / YouTube 链接，或点击左下角选择本地视频。');
-    return;
-  }
+  if (!raw) return;
   const fc = cap ? `\n  <figcaption>${escapeHtml(cap)}</figcaption>` : '';
-
   const bv = raw.match(/BV[0-9A-Za-z]+/);
   if (bv) {
     insertBlock(
@@ -744,7 +727,6 @@ btnVideoInsert.addEventListener('click', () => {
     closeVideoModal();
     return;
   }
-
   const yt =
     raw.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{11})/) ||
     (/^[A-Za-z0-9_-]{11}$/.test(raw) ? [raw, raw] : null);
@@ -755,20 +737,17 @@ btnVideoInsert.addEventListener('click', () => {
     closeVideoModal();
     return;
   }
-
   if (/^https?:\/\/|^\//.test(raw)) {
     insertBlock(`<figure>\n  <video src="${escapeHtml(raw)}" controls preload="metadata" playsinline></video>${fc}\n</figure>`);
     closeVideoModal();
     return;
   }
-
-  showToast('未能识别该视频链接，请输入完整的 B 站 BV 号、YouTube 链接或 MP4 地址。');
+  showToast('未能识别该链接');
 });
 
-// ---------- 文稿新建与切换 ----------
 function confirmDiscardIfDirty(): boolean {
   if (!dirty) return true;
-  return window.confirm('当前文稿有尚未发布的改动，确定要切换吗？（本地暂存也会被覆盖）');
+  return window.confirm('当前文稿有尚未提交的改动，确定切换？');
 }
 
 function resetEditor(kind: DocKind) {
@@ -776,13 +755,14 @@ function resetEditor(kind: DocKind) {
   remoteLayout = undefined;
   slugTouched = false;
   dirty = false;
+  currentVis = 'public';
   inputTitle.value = kind === 'about' ? '关于' : '';
   inputDek.value = '';
   inputDate.value = todayBeijing();
   inputSlug.value = '';
   inputTags.value = '';
   inputSignoff.value = '';
-  inputDraft.checked = false;
+  inputPasscode.value = '';
   inputBody.value = '';
   pendingMedia.forEach((m) => URL.revokeObjectURL(m.blobUrl));
   pendingMedia.clear();
@@ -797,7 +777,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((btn) => {
     if (nextKind === currentKind) return;
     if (nextKind === 'about' && connected) {
       if (!confirmDiscardIfDirty()) return;
-      await openRemoteDoc('about', 'src/pages/about.md');
+      const aboutPath = isSplitRepo ? 'about.md' : 'src/pages/about.md';
+      await openRemoteDoc('about', aboutPath);
       return;
     }
     if (remotePath) {
@@ -824,7 +805,6 @@ btnNewNow.addEventListener('click', () => {
   inputBody.focus();
 });
 
-// ---------- 抽屉管理 ----------
 function openDrawer() {
   drawer.classList.add('open');
   drawerBackdrop.classList.add('open');
@@ -847,7 +827,8 @@ async function refreshRemoteList(manual = false) {
   }
   drawerList.innerHTML = `<p class="drawer-empty">同步中……</p>`;
   try {
-    const { posts, nows, hasAbout } = await listRepoMarkdownFiles(cfg);
+    const { posts, nows, aboutPath, isSplitRepo: split } = await listRepoMarkdownFiles(cfg);
+    isSplitRepo = split;
     const loadedPosts = await Promise.all(
       posts.map(async (f: RemoteFileEntry): Promise<RemoteDocItem> => {
         try {
@@ -859,7 +840,8 @@ async function refreshRemoteList(manual = false) {
             name: f.name,
             title: meta.title || f.name,
             date: meta.date || '',
-            draft: meta.draft,
+            visibility: meta.visibility,
+            hasPasscode: Boolean(meta.passcode),
           };
         } catch {
           return {
@@ -868,7 +850,8 @@ async function refreshRemoteList(manual = false) {
             name: f.name,
             title: f.name,
             date: '',
-            draft: false,
+            visibility: 'public',
+            hasPasscode: false,
           };
         }
       }),
@@ -881,25 +864,26 @@ async function refreshRemoteList(manual = false) {
       name: f.name,
       title: f.name.replace(/\.md$/i, ''),
       date: f.name.replace(/\.md$/i, ''),
-      draft: false,
+      visibility: 'public',
+      hasPasscode: false,
     }));
 
     remoteDocs = [...loadedPosts, ...loadedNows];
-    if (hasAbout) {
+    if (aboutPath) {
       remoteDocs.push({
         kind: 'about',
-        path: 'src/pages/about.md',
+        path: aboutPath,
         name: 'about.md',
-        title: '关于页',
+        title: '关于',
         date: '',
-        draft: false,
+        visibility: 'public',
+        hasPasscode: false,
       });
     }
     renderDrawerList();
-    if (manual) showToast('文稿目录已同步。');
+    if (manual) showToast('已同步');
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    drawerList.innerHTML = `<p class="drawer-empty">读取失败：${escapeHtml(msg)}</p>`;
+    drawerList.innerHTML = `<p class="drawer-empty">读取失败：${escapeHtml(err instanceof Error ? err.message : String(err))}</p>`;
   }
 }
 
@@ -908,10 +892,6 @@ function renderDrawerList() {
   const filtered = remoteDocs.filter(
     (d) => !q || d.title.toLowerCase().includes(q) || d.name.toLowerCase().includes(q),
   );
-  const posts = filtered.filter((d) => d.kind === 'post');
-  const nows = filtered.filter((d) => d.kind === 'now');
-  const pages = filtered.filter((d) => d.kind === 'about');
-
   drawerList.innerHTML = '';
 
   const appendSection = (label: string, items: RemoteDocItem[]) => {
@@ -925,9 +905,12 @@ function renderDrawerList() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'drawer-item' + (remotePath === item.path ? ' current' : '');
-      const draftTag = item.draft ? `<span class="doc-badge">草稿</span>` : '';
+      const badges: string[] = [];
+      if (item.visibility === 'private') badges.push('<span class="doc-badge">私有</span>');
+      else if (item.visibility === 'unlisted') badges.push('<span class="doc-badge">仅链接</span>');
+      if (item.hasPasscode && item.visibility !== 'private') badges.push('<span class="doc-badge">口令</span>');
       btn.innerHTML = `
-        <span class="drawer-item-title">${escapeHtml(item.title)} ${draftTag}</span>
+        <span class="drawer-item-title">${escapeHtml(item.title)} ${badges.join('')}</span>
         <span class="drawer-item-sub"><span>${escapeHtml(item.name)}</span><span>${escapeHtml(item.date)}</span></span>
       `;
       btn.addEventListener('click', async () => {
@@ -939,17 +922,17 @@ function renderDrawerList() {
     }
   };
 
-  appendSection('文章', posts);
-  appendSection('近况', nows);
-  appendSection('页面', pages);
+  appendSection('文章', filtered.filter((d) => d.kind === 'post'));
+  appendSection('近况', filtered.filter((d) => d.kind === 'now'));
+  appendSection('页面', filtered.filter((d) => d.kind === 'about'));
 
   if (drawerList.children.length === 0) {
-    drawerList.innerHTML = `<p class="drawer-empty">没有找到匹配的文稿。</p>`;
+    drawerList.innerHTML = `<p class="drawer-empty">无匹配文稿</p>`;
   }
 }
 
 async function openRemoteDoc(kind: DocKind, path: string) {
-  showToast('正在加载文稿…', 0);
+  showToast('加载中…', 0);
   try {
     const { content } = await readFileContent(cfg, path);
     const { meta, body } = parseFrontmatter(content);
@@ -957,6 +940,7 @@ async function openRemoteDoc(kind: DocKind, path: string) {
     remoteLayout = meta.layout;
     slugTouched = true;
     dirty = false;
+    currentVis = meta.visibility;
 
     inputTitle.value = meta.title;
     inputDek.value = meta.description;
@@ -964,13 +948,13 @@ async function openRemoteDoc(kind: DocKind, path: string) {
     inputSlug.value =
       kind === 'post'
         ? path
-            .replace(/^src\/content\/posts\//, '')
+            .replace(/^(src\/content\/)?posts\//, '')
             .replace(/\/index\.(md|mdx)$/i, '')
             .replace(/\.(md|mdx)$/i, '')
         : '';
     inputTags.value = meta.tags.join('、');
     inputSignoff.value = meta.signoff;
-    inputDraft.checked = meta.draft;
+    inputPasscode.value = meta.passcode;
     inputBody.value = body;
 
     pendingMedia.forEach((m) => URL.revokeObjectURL(m.blobUrl));
@@ -986,7 +970,6 @@ async function openRemoteDoc(kind: DocKind, path: string) {
   }
 }
 
-// ---------- GitHub 设置弹窗 ----------
 function openSettingsModal() {
   cfgToken.value = cfg.token;
   cfgOwner.value = cfg.owner;
@@ -1000,51 +983,47 @@ function openSettingsModal() {
 function closeSettingsModal() {
   modalSettings.hidden = true;
 }
-
 btnSettings.addEventListener('click', openSettingsModal);
 btnSettingsCancel.addEventListener('click', closeSettingsModal);
 modalSettings.addEventListener('click', (e) => {
   if (e.target === modalSettings) closeSettingsModal();
 });
-
 btnClearToken.addEventListener('click', () => {
   saveConfig({ ...DEFAULT_CFG });
   connected = false;
   remoteDocs = [];
   cfgToken.value = '';
   updateConnUI();
-  drawerList.innerHTML = `<p class="drawer-empty">已清除本地保存的钥匙。</p>`;
-  settingsFeedback.textContent = '已从本机浏览器清除钥匙。';
+  drawerList.innerHTML = `<p class="drawer-empty">未连接 GitHub</p>`;
+  settingsFeedback.textContent = '已清除';
   settingsFeedback.className = 'modal-feedback';
 });
-
 btnSettingsSave.addEventListener('click', async () => {
   const next: RepoConfig = {
     owner: cfgOwner.value.trim() || DEFAULT_CFG.owner,
     repo: cfgRepo.value.trim() || DEFAULT_CFG.repo,
+    siteRepo: DEFAULT_CFG.siteRepo,
     branch: cfgBranch.value.trim() || DEFAULT_CFG.branch,
     token: cfgToken.value.trim(),
   };
   if (!next.token) {
-    settingsFeedback.textContent = '请粘贴 Personal Access Token。';
+    settingsFeedback.textContent = '请输入 Token';
     settingsFeedback.className = 'modal-feedback err';
     return;
   }
   btnSettingsSave.disabled = true;
-  settingsFeedback.textContent = '正在校验权限……';
+  settingsFeedback.textContent = '校验中…';
   settingsFeedback.className = 'modal-feedback';
   try {
     const info = await verifyConnection(next);
-    if (!info.canPush) {
-      throw new Error('这把钥匙只有只读权限，请将 Contents 设为 Read and write。');
-    }
+    if (!info.canPush) throw new Error('Token 缺少写权限（需 Contents: Read and write）');
     saveConfig(next);
     connected = true;
     updateConnUI();
-    settingsFeedback.textContent = `已连接 ${info.fullName}，可以随时发布。`;
+    settingsFeedback.textContent = `已连接 ${info.fullName}`;
     settingsFeedback.className = 'modal-feedback ok';
     refreshRemoteList();
-    window.setTimeout(closeSettingsModal, 700);
+    window.setTimeout(closeSettingsModal, 600);
   } catch (err) {
     settingsFeedback.textContent = err instanceof Error ? err.message : String(err);
     settingsFeedback.className = 'modal-feedback err';
@@ -1053,30 +1032,29 @@ btnSettingsSave.addEventListener('click', async () => {
   }
 });
 
-// ---------- 生成当前文稿的目标路径与内容 ----------
 function buildOutput(): {
   targetPath: string;
   markdown: string;
   commitMessage: string;
   liveUrl: string;
+  needsRebuild: boolean;
 } {
   const dateVal = inputDate.value || todayBeijing();
 
   if (currentKind === 'now') {
-    const targetPath = remotePath && remotePath.startsWith('src/content/now/')
-      ? `src/content/now/${dateVal}.md`
-      : `src/content/now/${dateVal}.md`;
+    const targetPath = isSplitRepo ? `now/${dateVal}.md` : `src/content/now/${dateVal}.md`;
     return {
       targetPath,
       markdown: serializeNow(dateVal, inputBody.value),
-      commitMessage: `now: 更新近况 ${dateVal}`,
+      commitMessage: `now: ${dateVal}`,
       liveUrl: '/now/',
+      needsRebuild: true,
     };
   }
 
   if (currentKind === 'about') {
     return {
-      targetPath: 'src/pages/about.md',
+      targetPath: isSplitRepo ? 'about.md' : 'src/pages/about.md',
       markdown: serializeAbout(
         {
           title: inputTitle.value.trim() || '关于',
@@ -1085,13 +1063,16 @@ function buildOutput(): {
           updated: '',
           tags: [],
           signoff: '',
+          visibility: 'public',
+          passcode: '',
           draft: false,
           layout: remoteLayout || '../layouts/Page.astro',
         },
         inputBody.value,
       ),
-      commitMessage: 'about: 更新关于页',
+      commitMessage: 'about: update',
       liveUrl: '/about/',
+      needsRebuild: true,
     };
   }
 
@@ -1100,14 +1081,13 @@ function buildOutput(): {
     .replace(/^\/+|\/+$/g, '')
     .replace(/\.(md|mdx)$/i, '');
 
-  // 若正在编辑原来的目录型文章（如 foo/index.md）且 slug 未改，保留原路径
-  let targetPath = `src/content/posts/${slug}.md`;
-  if (remotePath && /^src\/content\/posts\/.+\/index\.(md|mdx)$/i.test(remotePath)) {
-    const oldSlug = remotePath.replace(/^src\/content\/posts\//, '').replace(/\/index\.(md|mdx)$/i, '');
+  const prefix = isSplitRepo ? 'posts/' : 'src/content/posts/';
+  let targetPath = `${prefix}${slug}.md`;
+  if (remotePath && /\/index\.(md|mdx)$/i.test(remotePath)) {
+    const oldSlug = remotePath.replace(/^(src\/content\/)?posts\//, '').replace(/\/index\.(md|mdx)$/i, '');
     if (oldSlug === slug) targetPath = remotePath;
   }
 
-  const isDraft = inputDraft.checked;
   const markdown = serializePost(
     {
       title: title || '无题',
@@ -1116,7 +1096,9 @@ function buildOutput(): {
       updated: '',
       tags: parseTagsInput(inputTags.value),
       signoff: inputSignoff.value.trim(),
-      draft: isDraft,
+      visibility: currentVis,
+      passcode: inputPasscode.value.trim(),
+      draft: currentVis === 'private',
     },
     inputBody.value,
   );
@@ -1124,36 +1106,32 @@ function buildOutput(): {
   return {
     targetPath,
     markdown,
-    commitMessage: `${isDraft ? 'draft' : remotePath ? 'edit' : 'post'}: ${title || slug}`,
-    liveUrl: isDraft ? '/' : `/posts/${encodeURIComponent(slug)}/`,
+    commitMessage: `${currentVis === 'private' ? 'private' : remotePath ? 'edit' : 'post'}: ${title || slug}`,
+    liveUrl: currentVis === 'private' ? '/' : `/posts/${encodeURIComponent(slug)}/`,
+    needsRebuild: currentVis !== 'private' || Boolean(remotePath),
   };
 }
 
-// ---------- 发布到 GitHub ----------
 async function publishNow() {
   if (publishing) return;
   if (!cfg.token) {
     openSettingsModal();
-    showToast('先填入 GitHub 钥匙，之后点发布就能直接上线。', 4000);
     return;
   }
   if (currentKind === 'post' && !inputTitle.value.trim()) {
-    showToast('请先写一个标题。');
+    showToast('请先填写标题');
     inputTitle.focus();
     return;
   }
   if (!inputBody.value.trim()) {
-    showToast('正文还是空的。');
+    showToast('正文为空');
     inputBody.focus();
     return;
   }
 
-  const { targetPath, markdown, commitMessage, liveUrl } = buildOutput();
-  const files: CommitFileChange[] = [
-    { path: targetPath, encoding: 'utf-8', content: markdown },
-  ];
+  const { targetPath, markdown, commitMessage, liveUrl, needsRebuild } = buildOutput();
+  const files: CommitFileChange[] = [{ path: targetPath, encoding: 'utf-8', content: markdown }];
 
-  // 只把正文里实际引用到的待上传媒体一并提交
   const usedMediaUrls: string[] = [];
   pendingMedia.forEach((m, url) => {
     if (markdown.includes(url)) {
@@ -1163,18 +1141,11 @@ async function publishNow() {
   });
 
   const deletePaths: string[] = [];
-  if (remotePath && remotePath !== targetPath) {
-    deletePaths.push(remotePath);
-  }
+  if (remotePath && remotePath !== targetPath) deletePaths.push(remotePath);
 
   publishing = true;
   updatePublishLabel();
-  showToast(
-    usedMediaUrls.length > 0
-      ? `正在提交文稿与 ${usedMediaUrls.length} 个媒体文件……`
-      : '正在提交到 GitHub……',
-    0,
-  );
+  showToast('提交中……', 0);
 
   try {
     const startIso = new Date().toISOString();
@@ -1183,7 +1154,7 @@ async function publishNow() {
     remotePath = targetPath;
     if (currentKind === 'post') {
       inputSlug.value = targetPath
-        .replace(/^src\/content\/posts\//, '')
+        .replace(/^(src\/content\/)?posts\//, '')
         .replace(/\/index\.(md|mdx)$/i, '')
         .replace(/\.(md|mdx)$/i, '');
       slugTouched = true;
@@ -1199,10 +1170,22 @@ async function publishNow() {
     updateBadges();
     refreshRemoteList();
 
-    pollDeployment(startIso, liveUrl);
+    if (currentVis === 'private' && !needsRebuild) {
+      showToast('已存入私有仓库', 4500);
+    } else {
+      const triggered = await triggerSiteBuild(cfg);
+      if (triggered) {
+        pollDeployment(startIso, liveUrl);
+      } else {
+        const actionsUrl = `https://github.com/${cfg.owner}/${cfg.siteRepo}/actions`;
+        showToast(
+          `已写入内容仓 · <a href="${actionsUrl}" target="_blank" rel="noopener">触发部署 ↗</a>`,
+          8000,
+        );
+      }
+    }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    showToast(`发布失败：${escapeHtml(msg)}`, 6000);
+    showToast(`提交失败：${escapeHtml(err instanceof Error ? err.message : String(err))}`, 6000);
   } finally {
     publishing = false;
     updatePublishLabel();
@@ -1211,8 +1194,9 @@ async function publishNow() {
 
 function pollDeployment(sinceIso: string, liveUrl: string) {
   if (deployPollTimer) window.clearInterval(deployPollTimer);
-  const actionsUrl = `https://github.com/${cfg.owner}/${cfg.repo}/actions`;
-  showToast(`已提交，GitHub Actions 构建中…… <a href="${actionsUrl}" target="_blank" rel="noopener">查看进度</a>`, 0);
+  const targetRepo = cfg.siteRepo || cfg.repo;
+  const actionsUrl = `https://github.com/${cfg.owner}/${targetRepo}/actions`;
+  showToast(`已提交，构建中…… <a href="${actionsUrl}" target="_blank" rel="noopener">进度</a>`, 0);
 
   let attempts = 0;
   const check = async () => {
@@ -1221,33 +1205,27 @@ function pollDeployment(sinceIso: string, liveUrl: string) {
     if (!run) {
       if (attempts >= 2) {
         if (deployPollTimer) window.clearInterval(deployPollTimer);
-        showToast(
-          `已提交到仓库，约 1 分钟后上线 · <a href="${liveUrl}" target="_blank" rel="noopener">打开页面</a>`,
-          8000,
-        );
+        showToast(`已提交，稍后上线 · <a href="${liveUrl}" target="_blank" rel="noopener">打开</a>`, 8000);
       }
       return;
     }
-    const isFresh = new Date(run.created_at).getTime() >= new Date(sinceIso).getTime() - 15_000;
-    if (!isFresh) return;
+    if (new Date(run.created_at).getTime() < new Date(sinceIso).getTime() - 15_000) return;
 
     if (run.status === 'completed') {
       if (deployPollTimer) window.clearInterval(deployPollTimer);
       if (run.conclusion === 'success') {
-        showToast(`已上线 · <a href="${liveUrl}" target="_blank" rel="noopener">前往查看 →</a>`, 10000);
+        const link =
+          currentVis === 'private'
+            ? '已更新'
+            : `已上线 · <a href="${liveUrl}" target="_blank" rel="noopener">查看 →</a>`;
+        showToast(link, 10000);
       } else {
-        showToast(
-          `构建未通过（${escapeHtml(run.conclusion || 'error')}）· <a href="${run.html_url}" target="_blank" rel="noopener">查看日志</a>`,
-          10000,
-        );
+        showToast(`构建失败 · <a href="${run.html_url}" target="_blank" rel="noopener">日志</a>`, 10000);
       }
     } else if (run.status === 'in_progress') {
-      showToast(`正在构建站点…… <a href="${run.html_url}" target="_blank" rel="noopener">查看日志</a>`, 0);
+      showToast(`构建中…… <a href="${run.html_url}" target="_blank" rel="noopener">日志</a>`, 0);
     }
-
-    if (attempts >= 45 && deployPollTimer) {
-      window.clearInterval(deployPollTimer);
-    }
+    if (attempts >= 45 && deployPollTimer) window.clearInterval(deployPollTimer);
   };
 
   deployPollTimer = window.setInterval(check, 4000);
@@ -1256,24 +1234,19 @@ function pollDeployment(sinceIso: string, liveUrl: string) {
 
 btnPublish.addEventListener('click', publishNow);
 
-// ---------- 删除已有文稿 ----------
 btnDelete.addEventListener('click', async () => {
   if (!remotePath || !cfg.token) return;
-  const ok = window.confirm(`确定要从仓库删除「${inputTitle.value || remotePath}」吗？删除后网站会自动重新构建。`);
-  if (!ok) return;
+  if (!window.confirm(`确定删除「${inputTitle.value || remotePath}」？`)) return;
 
   btnDelete.disabled = true;
-  showToast('正在删除……', 0);
+  showToast('删除中……', 0);
   try {
-    await commitChanges(cfg, {
-      files: [],
-      deletePaths: [remotePath],
-      message: `delete: ${remotePath}`,
-    });
+    await commitChanges(cfg, { files: [], deletePaths: [remotePath], message: `delete: ${remotePath}` });
+    await triggerSiteBuild(cfg);
     const kind = currentKind;
     resetEditor(kind);
     refreshRemoteList();
-    showToast('已删除，网站正在自动更新。', 5000);
+    showToast('已删除', 4000);
   } catch (err) {
     showToast(`删除失败：${escapeHtml(err instanceof Error ? err.message : String(err))}`, 5000);
   } finally {
@@ -1281,7 +1254,6 @@ btnDelete.addEventListener('click', async () => {
   }
 });
 
-// ---------- 导出本地 Markdown ----------
 btnExport.addEventListener('click', () => {
   const { targetPath, markdown } = buildOutput();
   const fileName = targetPath.split('/').pop() || 'draft.md';
@@ -1291,16 +1263,14 @@ btnExport.addEventListener('click', () => {
   a.download = fileName;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  showToast(`已导出 ${escapeHtml(fileName)}`);
 });
 
-// ---------- 全局快捷键与离开提醒 ----------
 window.addEventListener('keydown', (e) => {
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === 's') {
     e.preventDefault();
     saveLocalDraftNow();
-    showToast('已暂存到本机浏览器。', 1800);
+    showToast('已暂存', 1600);
   } else if (mod && e.key === 'Enter') {
     e.preventDefault();
     publishNow();
@@ -1319,11 +1289,8 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
-// ---------- 启动初始化 ----------
 async function init() {
-  if (window.innerWidth <= 920) {
-    setView('edit');
-  }
+  if (window.innerWidth <= 920) setView('edit');
   restoreLocalDraft();
   renderPreview();
 

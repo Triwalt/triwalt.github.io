@@ -65,7 +65,7 @@ body.studio-body {
   white-space: nowrap;
 }
 .studio-brand-title {
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 0.96rem;
   letter-spacing: 0.08em;
 }
@@ -323,7 +323,7 @@ body.studio-body {
   border-bottom-color: var(--accent);
 }
 .doc-status-hint {
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 0.78rem;
   color: var(--muted);
   display: inline-flex;
@@ -369,9 +369,9 @@ body.studio-body {
   width: 100%;
   border: 0;
   background: transparent;
-  color: var(--ink-soft);
-  font-family: var(--kai);
-  font-size: 1rem;
+  color: var(--muted);
+  font-family: var(--serif);
+  font-size: 0.96rem;
   line-height: 1.65;
   padding: 0;
   outline: none;
@@ -434,19 +434,66 @@ body.studio-body {
   font-size: 0.78rem;
   color: var(--muted);
 }
-.draft-toggle {
+.perm-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  flex-wrap: wrap;
+}
+.perm-group {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
-  cursor: pointer;
-  user-select: none;
-  color: var(--ink-soft);
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 2px;
+  background: color-mix(in srgb, var(--paper-deep) 55%, transparent);
 }
-.draft-toggle input {
-  accent-color: var(--accent);
-  width: 0.88rem;
-  height: 0.88rem;
+.perm-group button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--serif);
+  font-size: 0.74rem;
+  padding: 0.22rem 0.56rem;
+  border-radius: 3px;
   cursor: pointer;
+  transition: color 0.16s, background-color 0.16s;
+}
+.perm-group button:hover { color: var(--ink); }
+.perm-group button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.passcode-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--rule) 75%, transparent);
+  padding: 0.15rem 0;
+}
+.passcode-field:focus-within {
+  border-bottom-color: var(--accent-soft);
+}
+.passcode-field label {
+  font-size: 0.72rem;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+.passcode-field input {
+  width: 7.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  padding: 0;
+  outline: none;
+}
+.passcode-field input::placeholder {
+  color: var(--faint);
+  font-family: var(--serif);
 }
 
 /* 轻量排版工具栏 */
@@ -546,11 +593,19 @@ body.studio-body {
   tab-size: 2;
 }
 .body-input.kai-mode {
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 1.02rem;
 }
 .body-input::placeholder {
   color: var(--faint);
+}
+
+.title-input:focus-visible,
+.dek-input:focus-visible,
+.body-input:focus-visible,
+.meta-field input:focus-visible,
+.passcode-field input:focus-visible {
+  outline: none;
 }
 
 /* 拖拽上传提示层 */
@@ -565,7 +620,7 @@ body.studio-body {
   place-items: center;
   z-index: 20;
   pointer-events: none;
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 1.12rem;
   color: var(--accent);
   letter-spacing: 0.08em;
@@ -597,7 +652,7 @@ body.studio-body {
 }
 .preview-empty {
   color: var(--faint);
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 0.98rem;
   text-align: center;
   padding: 4rem 1rem;
@@ -647,7 +702,7 @@ body.studio-body {
 }
 .drawer-head h2 {
   margin: 0;
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 1rem;
   font-weight: 400;
   letter-spacing: 0.12em;
@@ -733,7 +788,7 @@ body.studio-body {
   gap: 0.5rem;
 }
 .drawer-empty {
-  font-family: var(--kai);
+  font-family: var(--serif);
   font-size: 0.85rem;
   color: var(--muted);
   padding: 1.4rem 0.6rem;

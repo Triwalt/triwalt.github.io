@@ -2,8 +2,23 @@ import { getCollection, type CollectionEntry } from 'astro:content';
 
 export type Post = CollectionEntry<'posts'>;
 
+export function effectiveVisibility(post: Post): 'public' | 'unlisted' | 'private' {
+  if (post.data.draft || post.data.visibility === 'private') return 'private';
+  return post.data.visibility ?? 'public';
+}
+
+/** 首页、RSS、上下篇导航使用的公开文章列表 */
 export async function getPosts(): Promise<Post[]> {
-  const all = await getCollection('posts', ({ data }) => import.meta.env.DEV || !data.draft);
+  const all = await getCollection('posts', (p) => effectiveVisibility(p) === 'public');
+  return all.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+}
+
+/** 所有参与静态路由生成的文章（包含 public 和 unlisted，排除 private） */
+export async function getRoutablePosts(): Promise<Post[]> {
+  const all = await getCollection('posts', (p) => {
+    const v = effectiveVisibility(p);
+    return import.meta.env.DEV ? true : v !== 'private';
+  });
   return all.sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 }
 
@@ -16,7 +31,6 @@ function cnNum(n: number): string {
   return CN[Math.floor(n / 10)] + '十' + (n % 10 ? CN[n % 10] : '');
 }
 
-// 用北京时间取年月日，避免构建机时区不同导致日期差一天
 function parts(d: Date) {
   const f = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -25,14 +39,12 @@ function parts(d: Date) {
   return { y: get('year'), m: get('month'), d: get('day') };
 }
 
-/** 二〇二六年十二月十七日 */
 export function dateCN(d: Date): string {
   const { y, m, d: day } = parts(d);
   const year = String(y).split('').map((c) => CN[Number(c)]).join('');
   return `${year}年${cnNum(m)}月${cnNum(day)}日`;
 }
 
-/** 12月17日 */
 export function dateShort(d: Date): string {
   const { m, d: day } = parts(d);
   return `${m}月${day}日`;
@@ -47,10 +59,9 @@ export function isoDate(d: Date): string {
   return `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-/** 粗估阅读时间：中文每分钟约 400 字，英文约 220 词，代码不太算。 */
 export function readingMinutes(body = ''): number {
   const text = body.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ');
-  const cjk = (text.match(/[㐀-鿿]/g) || []).length;
-  const words = (text.replace(/[㐀-鿿]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
+  const cjk = (text.match(/[\u3400-\u9fff]/g) || []).length;
+  const words = (text.replace(/[\u3400-\u9fff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
   return Math.max(1, Math.round(cjk / 400 + words / 220));
 }

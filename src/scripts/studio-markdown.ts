@@ -1,6 +1,8 @@
 import { marked } from 'marked';
 import katex from 'katex';
 
+export type Visibility = 'public' | 'unlisted' | 'private';
+
 export interface PostMeta {
   title: string;
   description: string;
@@ -8,8 +10,10 @@ export interface PostMeta {
   updated: string;
   tags: string[];
   signoff: string;
+  visibility: Visibility;
+  passcode: string;
   draft: boolean;
-  layout?: string; // about.md 等页面使用
+  layout?: string;
 }
 
 export interface ParsedDoc {
@@ -92,6 +96,8 @@ export function parseFrontmatter(raw: string): ParsedDoc {
     updated: '',
     tags: [],
     signoff: '',
+    visibility: 'public',
+    passcode: '',
     draft: false,
   };
   const m = text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
@@ -136,6 +142,14 @@ export function parseFrontmatter(raw: string): ParsedDoc {
       case 'layout':
         meta.layout = unquoteYaml(rawVal);
         break;
+      case 'passcode':
+        meta.passcode = unquoteYaml(rawVal);
+        break;
+      case 'visibility': {
+        const v = unquoteYaml(rawVal);
+        if (v === 'public' || v === 'unlisted' || v === 'private') meta.visibility = v;
+        break;
+      }
       case 'draft':
         meta.draft = rawVal.toLowerCase() === 'true';
         break;
@@ -156,6 +170,9 @@ export function parseFrontmatter(raw: string): ParsedDoc {
         break;
     }
   }
+  if (meta.draft && meta.visibility === 'public') {
+    meta.visibility = 'private';
+  }
   return { meta, body };
 }
 
@@ -169,7 +186,10 @@ export function serializePost(meta: PostMeta, body: string): string {
     lines.push(`tags: [${meta.tags.map((t) => quoteYaml(t)).join(', ')}]`);
   }
   if (meta.signoff.trim()) lines.push(`signoff: ${quoteYaml(meta.signoff)}`);
-  if (meta.draft) lines.push('draft: true');
+  if (meta.visibility !== 'public') lines.push(`visibility: ${meta.visibility}`);
+  if (meta.passcode.trim() && meta.visibility !== 'private') {
+    lines.push(`passcode: ${quoteYaml(meta.passcode.trim())}`);
+  }
   lines.push('---', '');
   return lines.join('\n') + body.trimEnd() + '\n';
 }
@@ -197,7 +217,6 @@ export function slugify(input: string, fallbackDate = todayBeijing()): string {
     .replace(/[^a-z0-9\u4e00-\u9fff]+/g, '-')
     .replace(/^-+|-+$/g, '');
   if (!cleaned) return `note-${fallbackDate}`;
-  // 如果包含英文数字，优先保留纯 ASCII slug，否则保留简短中文
   const ascii = cleaned
     .replace(/[\u4e00-\u9fff]+/g, '-')
     .replace(/-+/g, '-')
@@ -206,13 +225,14 @@ export function slugify(input: string, fallbackDate = todayBeijing()): string {
   return cleaned.slice(0, 48);
 }
 
-/**
- * 渲染 Markdown 为与博客正文 .prose 完全一致的 HTML：
- * - 支持行内 $...$ 与块级 $$...$$ 公式（KaTeX）
- * - 支持 Markdown 脚注 [^id]
- * - 支持单图段落自动转 <figure><figcaption>
- * - 支持本地未提交媒体的 blob URL 预览映射
- */
+const KATEX_MACROS: Record<string, string> = {
+  '\\R': '\\mathbb{R}',
+  '\\C': '\\mathbb{C}',
+  '\\Z': '\\mathbb{Z}',
+  '\\E': '\\mathbb{E}',
+  '\\norm': '\\left\\lVert#1\\right\\rVert',
+};
+
 export function renderMarkdown(
   src: string,
   mediaPreviewMap: Map<string, string> = new Map(),
@@ -220,7 +240,6 @@ export function renderMarkdown(
   const codeTokens: string[] = [];
   const mathTokens: string[] = [];
 
-  // 1. 保护围栏代码块与行内代码，避免其中的 $ 被当成公式
   let text = src.replace(/\r\n/g, '\n');
   text = text.replace(/(^|\n)(```[\s\S]*?\n```|~~~[\s\S]*?\n~~~)/g, (full, pre, block) => {
     const idx = codeTokens.push(block) - 1;
@@ -231,29 +250,30 @@ export function renderMarkdown(
     return `@@CODE_INLINE_${idx}@@`;
   });
 
-  // 2. 提取块级公式 $$...$$
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex: string) => {
     const html = katex.renderToString(tex.trim(), {
       displayMode: true,
       throwOnError: false,
       strict: false,
+      trust: true,
+      macros: KATEX_MACROS,
     });
     const idx = mathTokens.push(html) - 1;
     return `\n\n<div class="math-placeholder" data-m="${idx}"></div>\n\n`;
   });
 
-  // 3. 提取行内公式 $...$（排除货币 $100 这类空格开头或纯数字结尾）
   text = text.replace(/(^|[^\\$])\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\$)/g, (_, pre: string, tex: string) => {
     const html = katex.renderToString(tex.trim(), {
       displayMode: false,
       throwOnError: false,
       strict: false,
+      trust: true,
+      macros: KATEX_MACROS,
     });
     const idx = mathTokens.push(html) - 1;
     return `${pre}<span class="math-placeholder" data-m="${idx}"></span>`;
   });
 
-  // 4. 提取脚注定义 [^id]: 内容
   const footnoteDefs = new Map<string, string>();
   const lines = text.split('\n');
   const keptLines: string[] = [];
@@ -280,7 +300,6 @@ export function renderMarkdown(
   }
   text = keptLines.join('\n');
 
-  // 替换正文里的脚注引用 [^id]
   const usedOrder: string[] = [];
   text = text.replace(/\[\^([^\]]+)\]/g, (full, id: string) => {
     if (!footnoteDefs.has(id)) return full;
@@ -292,25 +311,21 @@ export function renderMarkdown(
     return `<sup><a href="#preview-fn-${num}" data-footnote-ref>${num}</a></sup>`;
   });
 
-  // 5. 恢复代码块给 marked 解析
   text = text.replace(/@@CODE_INLINE_(\d+)@@/g, (_, i) => codeTokens[Number(i)]);
   text = text.replace(/@@CODE_BLOCK_(\d+)@@/g, (_, i) => codeTokens[Number(i)]);
 
-  // 6. 使用 marked 渲染
   marked.setOptions({ gfm: true, breaks: false });
   let html = marked.parse(text) as string;
 
-  // 7. 还原数学公式占位符
   html = html.replace(/<(div|span) class="math-placeholder" data-m="(\d+)"><\/\1>/g, (_, __, i) => {
     return mathTokens[Number(i)] ?? '';
   });
 
-  // 8. 拼接脚注区
   if (usedOrder.length > 0) {
     const items = usedOrder
       .map((id, i) => {
         const rawDef = footnoteDefs.get(id) ?? '';
-        let defHtml = (marked.parseInline(rawDef) as string).replace(
+        const defHtml = (marked.parseInline(rawDef) as string).replace(
           /<(div|span) class="math-placeholder" data-m="(\d+)"><\/\1>/g,
           (_, __, mIdx) => mathTokens[Number(mIdx)] ?? '',
         );
@@ -320,12 +335,10 @@ export function renderMarkdown(
     html += `<section class="footnotes"><h2>注</h2><ol>${items}</ol></section>`;
   }
 
-  // 9. DOM 后处理：单图段落转 figure + 预览媒体 URL 替换 + 代码框 + 表格包装
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
   const root = tpl.content;
 
-  // 独立图片转 <figure>
   root.querySelectorAll('p').forEach((p) => {
     const meaningful = [...p.childNodes].filter(
       (n) => !(n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() === ''),
@@ -345,7 +358,6 @@ export function renderMarkdown(
     }
   });
 
-  // 替换本地刚上传/粘贴的媒体 blob URL
   if (mediaPreviewMap.size > 0) {
     root.querySelectorAll<HTMLImageElement | HTMLVideoElement | HTMLSourceElement>('img, video, source').forEach((el) => {
       const srcAttr = el.getAttribute('src');
@@ -359,7 +371,6 @@ export function renderMarkdown(
     });
   }
 
-  // 代码框统一外观
   root.querySelectorAll('pre').forEach((pre) => {
     if (pre.parentElement?.classList.contains('code-block')) return;
     const code = pre.querySelector('code');
@@ -376,7 +387,6 @@ export function renderMarkdown(
     wrap.append(tools, pre);
   });
 
-  // 表格包装
   root.querySelectorAll('table').forEach((t) => {
     const w = document.createElement('div');
     w.className = 'table-wrap';

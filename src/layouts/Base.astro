@@ -1,19 +1,23 @@
 ---
-import '@fontsource-variable/source-serif-4/opsz.css';
-import '@fontsource-variable/source-serif-4/opsz-italic.css';
-import '@fontsource/noto-serif-sc/400.css';
-import '@fontsource/noto-serif-sc/600.css';
-import 'lxgw-wenkai-screen-webfont/lxgwwenkaiscreen.css';
-import '@fontsource-variable/jetbrains-mono';
+import '../styles/fonts-public.css';
 import '../styles/global.css';
+import Mark from '../components/Mark.astro';
 import { SITE, NAV } from '../consts';
 
 interface Props {
   title?: string;
   description?: string;
   article?: boolean;
+  noindex?: boolean;
+  loadMono?: boolean;
 }
-const { title, description = SITE.description, article = false } = Astro.props;
+const {
+  title,
+  description = SITE.description,
+  article = false,
+  noindex = false,
+  loadMono = false,
+} = Astro.props;
 const fullTitle = title ? `${title} · ${SITE.title}` : `${SITE.title} — ${SITE.tagline}`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const path = Astro.url.pathname;
@@ -28,16 +32,20 @@ const thisYear = new Date().getFullYear();
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
     <link rel="canonical" href={canonical} />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/noto-serif-sc.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin />
+    {loadMono && <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />}
     <link rel="alternate" type="application/rss+xml" title={SITE.title} href="/rss.xml" />
     <link rel="sitemap" href="/sitemap-index.xml" />
     <meta property="og:title" content={title ?? SITE.title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content={article ? 'article' : 'website'} />
     <meta property="og:url" content={canonical} />
-    <meta name="theme-color" content="#f6f2ea" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1916" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
     <script is:inline>
       (() => {
         const saved = localStorage.getItem('theme');
@@ -48,16 +56,10 @@ const thisYear = new Date().getFullYear();
     <slot name="head" />
   </head>
   <body>
-    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <filter id="seal-rough">
-        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7" result="n" />
-        <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" />
-      </filter>
-    </svg>
     <div class="page">
       <header class="site-header">
         <a class="brand" href="/" aria-label={`${SITE.title} 首页`}>
-          <span class="seal" aria-hidden="true">{SITE.seal}</span>
+          <Mark size={22} />
           <span class="brand-name">{SITE.title}</span>
         </a>
         <nav class="nav" aria-label="主导航">
