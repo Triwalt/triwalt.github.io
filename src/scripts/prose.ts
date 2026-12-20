@@ -1,4 +1,7 @@
-// 代码框：语言标签 + 复制按钮
+// 文章页增强：代码复制、宽屏侧注、自动目录（≥2个标题时浮现）、图片轻灯箱与口令解密（兼容 View Transitions）
+
+let proseAC: AbortController | null = null;
+
 function enhanceCode() {
   document.querySelectorAll<HTMLPreElement>('.prose pre').forEach((pre) => {
     if (pre.parentElement?.classList.contains('code-block')) return;
@@ -29,14 +32,23 @@ function enhanceCode() {
       setTimeout(() => {
         btn.textContent = '复制';
         btn.classList.remove('done');
-      }, 1600);
+      }, 1500);
     });
     tools.appendChild(btn);
     wrap.insertBefore(tools, pre);
   });
 }
 
-// 侧注：屏幕够宽时，把脚注放到正文右边的空白里，对齐引用它的那一行
+function wrapTables() {
+  document.querySelectorAll<HTMLTableElement>('.prose table').forEach((t) => {
+    if (t.parentElement?.classList.contains('table-wrap')) return;
+    const w = document.createElement('div');
+    w.className = 'table-wrap';
+    t.replaceWith(w);
+    w.appendChild(t);
+  });
+}
+
 function sidenotes() {
   const prose = document.querySelector<HTMLElement>('.prose:not([hidden])');
   if (!prose) return;
@@ -81,21 +93,186 @@ function sidenotes() {
   });
 }
 
-// 表格外面包一层，窄屏时可以横向滚动
-function wrapTables() {
-  document.querySelectorAll<HTMLTableElement>('.prose table').forEach((t) => {
-    if (t.parentElement?.classList.contains('table-wrap')) return;
-    const w = document.createElement('div');
-    w.className = 'table-wrap';
-    t.replaceWith(w);
-    w.appendChild(t);
+// 轻量自动目录：正文至少有 2 个 h2/h3 时自动生成（宽屏左侧静谧浮现，窄屏右下角图标呼出）
+function buildToc(signal: AbortSignal) {
+  document.querySelectorAll('.post-toc, .toc-trigger, .toc-popover').forEach((n) => n.remove());
+  const prose = document.querySelector<HTMLElement>('.prose:not([hidden])');
+  if (!prose) return;
+  const headings = [...prose.querySelectorAll<HTMLHeadingElement>('h2, h3')].filter(
+    (h) => !h.closest('.footnotes') && (h.textContent?.trim().length ?? 0) > 0,
+  );
+  if (headings.length < 2) return;
+
+  headings.forEach((h, i) => {
+    if (!h.id) h.id = `sec-${i + 1}`;
   });
+
+  const makeLinks = (onPick?: () => void) => {
+    const ul = document.createElement('ul');
+    for (const h of headings) {
+      const li = document.createElement('li');
+      if (h.tagName === 'H3') li.className = 'sub';
+      const a = document.createElement('a');
+      a.href = `#${h.id}`;
+      a.dataset.tocId = h.id;
+      a.textContent = h.textContent?.trim() ?? '';
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        h.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        history.replaceState(null, '', `#${h.id}`);
+        onPick?.();
+      });
+      li.appendChild(a);
+      ul.appendChild(li);
+    }
+    return ul;
+  };
+
+  // 宽屏左侧静态浮动目录
+  const nav = document.createElement('nav');
+  nav.className = 'post-toc';
+  nav.setAttribute('aria-label', '文章目录');
+  nav.appendChild(makeLinks());
+  document.body.appendChild(nav);
+
+  // 窄屏右下角目录触发钮 + 轻浮层
+  const dock = document.getElementById('float-dock');
+  let pop: HTMLElement | null = null;
+  let trigger: HTMLButtonElement | null = null;
+  if (dock) {
+    trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'dock-btn toc-trigger visible';
+    trigger.setAttribute('aria-label', '目录');
+    trigger.title = '目录';
+    trigger.innerHTML =
+      '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><line x1="2.5" y1="4" x2="13.5" y2="4"/><line x1="2.5" y1="8" x2="11" y2="8"/><line x1="2.5" y1="12" x2="9" y2="12"/></svg>';
+
+    pop = document.createElement('div');
+    pop.className = 'toc-popover';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', '文章目录');
+    pop.appendChild(makeLinks(() => pop?.classList.remove('open')));
+
+    trigger.addEventListener(
+      'click',
+      (e) => {
+        e.stopPropagation();
+        pop?.classList.toggle('open');
+      },
+      { signal },
+    );
+    document.addEventListener(
+      'click',
+      (e) => {
+        if (pop?.classList.contains('open') && !pop.contains(e.target as Node) && e.target !== trigger) {
+          pop.classList.remove('open');
+        }
+      },
+      { signal },
+    );
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape') pop?.classList.remove('open');
+      },
+      { signal },
+    );
+    dock.prepend(trigger);
+    document.body.appendChild(pop);
+  }
+
+  // 当前阅读章节高亮
+  const allLinks = () =>
+    [...document.querySelectorAll<HTMLAnchorElement>('.post-toc a, .toc-popover a')];
+  const setActive = (id: string) => {
+    allLinks().forEach((a) => a.classList.toggle('active', a.dataset.tocId === id));
+  };
+  setActive(headings[0].id);
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      const visible = entries.filter((e) => e.isIntersecting);
+      if (visible.length) {
+        visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        setActive(visible[0].target.id);
+      }
+    },
+    { rootMargin: '-10% 0px -72% 0px', threshold: 0 },
+  );
+  headings.forEach((h) => io.observe(h));
+
+  signal.addEventListener(
+    'abort',
+    () => {
+      io.disconnect();
+      nav.remove();
+      trigger?.remove();
+      pop?.remove();
+    },
+    { once: true },
+  );
 }
 
-function enhanceAll() {
-  enhanceCode();
-  wrapTables();
-  sidenotes();
+// 图片点击放大轻灯箱
+function initLightbox(signal: AbortSignal) {
+  document.querySelectorAll('.lightbox').forEach((n) => n.remove());
+  const imgs = [...document.querySelectorAll<HTMLImageElement>('.prose img')];
+  if (!imgs.length) return;
+
+  const overlay = document.createElement('div');
+  overlay.className = 'lightbox';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', '图片预览');
+  const stage = document.createElement('figure');
+  const big = document.createElement('img');
+  const cap = document.createElement('figcaption');
+  stage.append(big, cap);
+  overlay.appendChild(stage);
+  document.body.appendChild(overlay);
+
+  const close = () => {
+    overlay.classList.remove('open');
+    document.documentElement.classList.remove('lightbox-open');
+  };
+
+  overlay.addEventListener('click', close, { signal });
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && overlay.classList.contains('open')) close();
+    },
+    { signal },
+  );
+
+  imgs.forEach((img) => {
+    if (img.closest('a')) return;
+    img.classList.add('zoomable');
+    img.addEventListener(
+      'click',
+      () => {
+        big.src = img.currentSrc || img.src;
+        big.alt = img.alt;
+        const figCap = img.closest('figure')?.querySelector('figcaption')?.textContent?.trim() || img.alt || '';
+        cap.textContent = figCap;
+        cap.hidden = !figCap;
+        document.documentElement.classList.add('lightbox-open');
+        requestAnimationFrame(() => overlay.classList.add('open'));
+      },
+      { signal },
+    );
+  });
+
+  signal.addEventListener(
+    'abort',
+    () => {
+      document.documentElement.classList.remove('lightbox-open');
+      overlay.remove();
+    },
+    { once: true },
+  );
 }
 
 // ---------- 口令文章解密（Web Crypto AES-256-GCM） ----------
@@ -113,12 +290,7 @@ async function decryptPayload(
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey('raw', enc.encode(passcode), 'PBKDF2', false, ['deriveKey']);
   const aesKey = await crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt: b64ToBytes(payload.salt),
-      iterations: payload.iter,
-      hash: 'SHA-256',
-    },
+    { name: 'PBKDF2', salt: b64ToBytes(payload.salt), iterations: payload.iter, hash: 'SHA-256' },
     baseKey,
     { name: 'AES-GCM', length: 256 },
     false,
@@ -141,7 +313,7 @@ function activateInlineScripts(container: HTMLElement) {
   });
 }
 
-function initLock() {
+function initLock(signal: AbortSignal) {
   const lockBox = document.getElementById('post-lock');
   if (!lockBox) return;
   const slug = lockBox.dataset.slug || location.pathname;
@@ -162,37 +334,75 @@ function initLock() {
       sessionStorage.setItem(storageKey, pass);
       proseEl.innerHTML = html;
       proseEl.hidden = false;
+      proseEl.classList.add('prose-unlock');
       if (endEl) endEl.hidden = false;
       lockBox.remove();
       activateInlineScripts(proseEl);
-      enhanceAll();
+      enhanceAll(signal);
       return true;
     } catch {
-      if (!silent && errEl) errEl.textContent = '口令不对';
+      if (!silent && errEl) {
+        errEl.textContent = '口令不对';
+        lockBox.classList.remove('shake');
+        void lockBox.offsetWidth;
+        lockBox.classList.add('shake');
+      }
       return false;
     }
   };
 
   const cached = sessionStorage.getItem(storageKey);
-  if (cached) {
-    tryUnlock(cached, true);
-  }
+  if (cached) tryUnlock(cached, true);
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (errEl) errEl.textContent = '';
-    const pass = input.value.trim();
-    if (!pass) return;
-    await tryUnlock(pass, false);
-  });
+  form.addEventListener(
+    'submit',
+    async (e) => {
+      e.preventDefault();
+      if (errEl) errEl.textContent = '';
+      const pass = input.value.trim();
+      if (!pass) return;
+      await tryUnlock(pass, false);
+    },
+    { signal },
+  );
 }
 
-initLock();
-enhanceAll();
-document.fonts?.ready.then(sidenotes);
-window.addEventListener('load', sidenotes);
-let t: number | undefined;
-window.addEventListener('resize', () => {
-  clearTimeout(t);
-  t = window.setTimeout(sidenotes, 120);
+function enhanceAll(signal: AbortSignal) {
+  enhanceCode();
+  wrapTables();
+  sidenotes();
+  buildToc(signal);
+  initLightbox(signal);
+}
+
+function bootProse() {
+  proseAC?.abort();
+  proseAC = new AbortController();
+  const { signal } = proseAC;
+
+  if (!document.querySelector('.prose')) return;
+
+  initLock(signal);
+  enhanceAll(signal);
+  document.fonts?.ready.then(() => {
+    if (!signal.aborted) sidenotes();
+  });
+
+  let resizeTimer: number | undefined;
+  window.addEventListener(
+    'resize',
+    () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (!signal.aborted) sidenotes();
+      }, 120);
+    },
+    { signal },
+  );
+}
+
+document.addEventListener('astro:page-load', bootProse);
+document.addEventListener('astro:before-swap', () => {
+  proseAC?.abort();
+  proseAC = null;
 });

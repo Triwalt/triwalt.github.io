@@ -1,4 +1,5 @@
 ---
+import { ClientRouter } from 'astro:transitions';
 import '../generated/fonts-public.css';
 import '../styles/global.css';
 import fontManifest from '../generated/font-manifest.json';
@@ -52,18 +53,28 @@ const thisYear = new Date().getFullYear();
     <meta property="og:url" content={canonical} />
     <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
+    <ClientRouter />
     <script is:inline>
       (() => {
-        const saved = localStorage.getItem('theme');
-        const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        const apply = (doc = document) => {
+          const saved = localStorage.getItem('theme');
+          const dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+          doc.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        };
+        apply();
+        if (!window.__hemiosThemeBound) {
+          window.__hemiosThemeBound = true;
+          document.addEventListener('astro:before-swap', (e) => apply(e.newDocument));
+          document.addEventListener('astro:after-swap', () => apply());
+        }
       })();
     </script>
     <slot name="head" />
   </head>
   <body>
+    {article && <div class="read-progress" id="read-progress" aria-hidden="true"></div>}
     <div class="page">
-      <header class="site-header">
+      <header class="site-header" transition:name="site-header" transition:animate="none">
         <a class="brand" href="/" aria-label={`${SITE.title} 首页`}>
           <Mark size={42} />
           <span class="brand-name">{SITE.title}</span>
@@ -77,33 +88,30 @@ const thisYear = new Date().getFullYear();
           </button>
         </nav>
       </header>
-      <main>
+      <main transition:name="main-content">
         <slot />
       </main>
-      <footer class="site-footer">
+      <footer class="site-footer" transition:name="site-footer" transition:animate="none">
         <p>© {SITE.since === thisYear ? thisYear : `${SITE.since}–${thisYear}`} {SITE.author}</p>
         <p class="links">
-          <a href={SITE.github}>GitHub</a>
-          <a href="/rss.xml">RSS</a>
-          <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">↑</a>
+          <a href={SITE.github} target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="/rss.xml" data-astro-reload>RSS</a>
+          <a href="#top" data-scroll-top>↑</a>
         </p>
       </footer>
     </div>
-    <script>
-      const btn = document.querySelector<HTMLButtonElement>('.theme-toggle')!;
-      const sync = () => {
-        const dark = document.documentElement.dataset.theme === 'dark';
-        btn.querySelector<HTMLElement>('.to-dark')!.hidden = dark;
-        btn.querySelector<HTMLElement>('.to-light')!.hidden = !dark;
-        btn.title = dark ? '回到白天' : '入夜';
-      };
-      sync();
-      btn.addEventListener('click', () => {
-        const dark = document.documentElement.dataset.theme !== 'dark';
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        localStorage.setItem('theme', dark ? 'dark' : 'light');
-        sync();
-      });
-    </script>
+
+    <!-- 右下角极简浮动小组件栈（回顶 + 带细圆环阅读进度，目录按钮按需插入） -->
+    <div class="float-dock" id="float-dock">
+      <button class="dock-btn back-top" id="back-top" type="button" aria-label="回到顶部" title="回到顶部">
+        <svg class="progress-ring" viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="ring-track" cx="18" cy="18" r="16" />
+          <circle class="ring-fill" cx="18" cy="18" r="16" />
+        </svg>
+        <span class="dock-glyph" aria-hidden="true">↑</span>
+      </button>
+    </div>
+
+    <script src="../scripts/ui.ts"></script>
   </body>
 </html>
