@@ -107,6 +107,7 @@ const inputSlug = $<HTMLInputElement>('input-slug');
 const inputTags = $<HTMLInputElement>('input-tags');
 const inputSignoff = $<HTMLInputElement>('input-signoff');
 const inputPasscode = $<HTMLInputElement>('input-passcode');
+const bodyMirror = $<HTMLDivElement>('body-mirror');
 const inputBody = $<HTMLTextAreaElement>('input-body');
 const fieldDate = $<HTMLDivElement>('field-date');
 const fieldSlug = $<HTMLDivElement>('field-slug');
@@ -213,9 +214,10 @@ document.querySelectorAll<HTMLButtonElement>('[data-vis]').forEach((btn) => {
   });
 });
 
-function autoResizeBody() {
-  inputBody.style.height = 'auto';
-  inputBody.style.height = `${Math.max(380, inputBody.scrollHeight)}px`;
+function syncBodyMirror() {
+  // 镜像 div 同步正文撑高，不修改 textarea.style.height，彻底杜绝长文本编辑跳滚
+  const val = inputBody.value;
+  bodyMirror.textContent = val.endsWith('\n') ? `${val} ` : `${val}\n `;
 }
 
 function applyKindUI(kind: DocKind) {
@@ -244,7 +246,7 @@ function applyKindUI(kind: DocKind) {
   if (!inputDate.value) inputDate.value = todayBeijing();
 
   setVisibility(currentVis);
-  autoResizeBody();
+  syncBodyMirror();
   updatePublishLabel();
   updateBadges();
   renderPreview();
@@ -348,8 +350,11 @@ function restoreLocalDraft() {
 
 let previewTimer: number | null = null;
 function schedulePreview() {
+  const stats = countStats(inputBody.value);
+  statText.textContent = `${stats.chars} 字`;
+  if (shell.dataset.view === 'edit') return;
   if (previewTimer) window.clearTimeout(previewTimer);
-  previewTimer = window.setTimeout(renderPreview, 90);
+  previewTimer = window.setTimeout(renderPreview, 160);
 }
 
 function parseTagsInput(raw: string): string[] {
@@ -377,7 +382,9 @@ function renderPreview() {
   const body = inputBody.value;
   const stats = countStats(body);
   statText.textContent = `${stats.chars} 字`;
+  if (shell.dataset.view === 'edit') return;
 
+  const prevScrollTop = previewPane.scrollTop;
   const mediaMap = buildMediaPreviewMap();
   const bodyHtml = body.trim() ? renderMarkdown(body, mediaMap) : '';
 
@@ -393,6 +400,7 @@ function renderPreview() {
         <div class="now-card">${bodyHtml}</div>
       </section>
     `;
+    previewPane.scrollTop = prevScrollTop;
     return;
   }
 
@@ -413,6 +421,7 @@ function renderPreview() {
         <div class="prose">${bodyHtml}</div>
       </article>
     `;
+    previewPane.scrollTop = prevScrollTop;
     return;
   }
 
@@ -446,11 +455,12 @@ function renderPreview() {
       </footer>
     </article>
   `;
+  previewPane.scrollTop = prevScrollTop;
 }
 
 function markDirty() {
   dirty = true;
-  autoResizeBody();
+  syncBodyMirror();
   updateConnUI();
   scheduleLocalDraftSave();
   schedulePreview();
@@ -470,43 +480,71 @@ inputSlug.addEventListener('input', () => {
   el.addEventListener('input', markDirty);
 });
 
-let syncingScroll = false;
-editorScroll.addEventListener('scroll', () => {
-  if (syncingScroll || shell.dataset.view !== 'split') return;
-  const maxE = editorScroll.scrollHeight - editorScroll.clientHeight;
-  const maxP = previewPane.scrollHeight - previewPane.clientHeight;
-  if (maxE <= 0 || maxP <= 0) return;
-  syncingScroll = true;
-  previewPane.scrollTop = (editorScroll.scrollTop / maxE) * maxP;
-  requestAnimationFrame(() => {
-    syncingScroll = false;
-  });
-});
+// 仅在用户主动滚动写作区时轻同步右侧预览，打字引发的微小排版变化绝不拉动滚动条
+let userScrollingEditor = false;
+let userScrollTimer: number | null = null;
+let syncRaf: number | null = null;
 
-function insertAtCursor(before: string, after = '', placeholder = '') {
-  const ta = inputBody;
-  const start = ta.selectionStart;
-  const end = ta.selectionEnd;
-  const selected = ta.value.slice(start, end) || placeholder;
-  ta.value = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
-  ta.focus();
-  const selStart = start + before.length;
-  ta.setSelectionRange(selStart, selStart + selected.length);
+const markUserScroll = () => {
+  userScrollingEditor = true;
+  if (userScrollTimer) window.clearTimeout(userScrollTimer);
+  userScrollTimer = window.setTimeout(() => {
+    userScrollingEditor = false;
+  }, 240);
+};
+editorScroll.addEventListener('wheel', markUserScroll, { passive: true });
+editorScroll.addEventListener('touchmove', markUserScroll, { passive: true });
+editorScroll.addEventListener('pointerdown', markUserScroll, { passive: true });
+
+editorScroll.addEventListener(
+  'scroll',
+  () => {
+    if (!userScrollingEditor || shell.dataset.view !== 'split') return;
+    if (syncRaf) cancelAnimationFrame(syncRaf);
+    syncRaf = requestAnimationFrame(() => {
+      const maxE = editorScroll.scrollHeight - editorScroll.clientHeight;
+      const maxP = previewPane.scrollHeight - previewPane.clientHeight;
+      if (maxE <= 0 || maxP <= 0) return;
+      previewPane.scrollTop = (editorScroll.scrollTop / maxE) * maxP;
+    });
+  },
+  { passive: true },
+);
+
+function mutateBodyPreservingScroll(fn: (ta: HTMLTextAreaElement) => void) {
+  const savedScroll = editorScroll.scrollTop;
+  fn(inputBody);
+  syncBodyMirror();
+  inputBody.focus({ preventScroll: true });
+  editorScroll.scrollTop = savedScroll;
+  requestAnimationFrame(() => {
+    editorScroll.scrollTop = savedScroll;
+  });
   markDirty();
 }
 
+function insertAtCursor(before: string, after = '', placeholder = '') {
+  mutateBodyPreservingScroll((ta) => {
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    const selected = ta.value.slice(start, end) || placeholder;
+    ta.value = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
+    const selStart = start + before.length;
+    ta.setSelectionRange(selStart, selStart + selected.length);
+  });
+}
+
 function insertBlock(snippet: string) {
-  const ta = inputBody;
-  const start = ta.selectionStart;
-  const end = ta.selectionEnd;
-  const beforeChar = start > 0 ? ta.value[start - 1] : '\n';
-  const prefix = start === 0 ? '' : beforeChar === '\n' ? '\n' : '\n\n';
-  const insert = prefix + snippet + '\n\n';
-  ta.value = ta.value.slice(0, start) + insert + ta.value.slice(end);
-  ta.focus();
-  const pos = start + insert.length;
-  ta.setSelectionRange(pos, pos);
-  markDirty();
+  mutateBodyPreservingScroll((ta) => {
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    const beforeChar = start > 0 ? ta.value[start - 1] : '\n';
+    const prefix = start === 0 ? '' : beforeChar === '\n' ? '\n' : '\n\n';
+    const insert = prefix + snippet + '\n\n';
+    ta.value = ta.value.slice(0, start) + insert + ta.value.slice(end);
+    const pos = start + insert.length;
+    ta.setSelectionRange(pos, pos);
+  });
 }
 
 document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
@@ -537,16 +575,16 @@ document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
         insertAtCursor('*', '*', '着重');
         break;
       case 'footnote': {
-        const matches = [...inputBody.value.matchAll(/\[\^(\d+)\]/g)].map((m) => Number(m[1]));
-        const nextNum = matches.length ? Math.max(...matches) + 1 : 1;
-        const pos = inputBody.selectionEnd;
-        const val = inputBody.value;
-        const inserted = val.slice(0, pos) + `[^${nextNum}]` + val.slice(pos);
-        const suffix = inserted.endsWith('\n') ? '' : '\n';
-        inputBody.value = `${inserted}${suffix}\n[^${nextNum}]: 注脚内容\n`;
-        inputBody.focus();
-        inputBody.setSelectionRange(inputBody.value.length - 5, inputBody.value.length - 1);
-        markDirty();
+        mutateBodyPreservingScroll((ta) => {
+          const matches = [...ta.value.matchAll(/\[\^(\d+)\]/g)].map((m) => Number(m[1]));
+          const nextNum = matches.length ? Math.max(...matches) + 1 : 1;
+          const pos = ta.selectionEnd;
+          const val = ta.value;
+          const inserted = val.slice(0, pos) + `[^${nextNum}]` + val.slice(pos);
+          const suffix = inserted.endsWith('\n') ? '' : '\n';
+          ta.value = `${inserted}${suffix}\n[^${nextNum}]: 注脚内容\n`;
+          ta.setSelectionRange(pos + `[^${nextNum}]`.length, pos + `[^${nextNum}]`.length);
+        });
         break;
       }
       case 'hr':
@@ -562,11 +600,12 @@ document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((btn) => {
 inputBody.addEventListener('keydown', (e) => {
   if (e.key === 'Tab') {
     e.preventDefault();
-    const s = inputBody.selectionStart;
-    const end = inputBody.selectionEnd;
-    inputBody.value = inputBody.value.slice(0, s) + '  ' + inputBody.value.slice(end);
-    inputBody.setSelectionRange(s + 2, s + 2);
-    markDirty();
+    mutateBodyPreservingScroll((ta) => {
+      const s = ta.selectionStart;
+      const end = ta.selectionEnd;
+      ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(end);
+      ta.setSelectionRange(s + 2, s + 2);
+    });
   }
 });
 

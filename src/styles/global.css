@@ -130,13 +130,28 @@ a:hover {
 }
 .brand:hover { color: var(--ink); }
 .brand-mark {
-  display: block;
+  position: relative;
+  display: inline-block;
   flex-shrink: 0;
-  color: var(--ink);
   transition: transform 0.25s ease;
 }
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.brand-mark .mark-dark {
+  display: none;
+}
+:root[data-theme='dark'] .brand-mark .mark-light {
+  display: none;
+}
+:root[data-theme='dark'] .brand-mark .mark-dark {
+  display: block;
+}
 .brand:hover .brand-mark {
-  transform: scale(1.04);
+  transform: scale(1.05);
 }
 .brand-name {
   font-family: var(--serif-latin);

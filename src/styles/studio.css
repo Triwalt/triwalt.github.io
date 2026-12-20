@@ -276,12 +276,14 @@ body.studio-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 2rem clamp(1.2rem, 3.2vw, 2.8rem) 2.5rem;
+  overflow-anchor: none;
+  padding: 0 clamp(1.2rem, 3.2vw, 2.8rem) 3.5rem;
 }
 .editor-inner {
   width: 100%;
   max-width: 36rem;
   margin-inline: auto;
+  padding-top: 2rem;
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -496,15 +498,19 @@ body.studio-body {
   font-family: var(--serif);
 }
 
-/* 轻量排版工具栏 */
+/* 轻量排版工具栏（长文编辑时紧贴顶栏吸顶，上方不漏字） */
 .editor-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 12;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   flex-wrap: wrap;
-  padding: 0.45rem 0 0.75rem;
-  margin-bottom: 0.6rem;
+  padding: 0.65rem 0 0.65rem;
+  margin-bottom: 0.75rem;
+  background: var(--paper);
   border-bottom: 1px solid color-mix(in srgb, var(--rule) 65%, transparent);
 }
 .toolbar-tools {
@@ -575,26 +581,41 @@ body.studio-body {
   color: var(--accent);
 }
 
-/* 正文输入框（随内容自动撑高，只保留外层单一滚动条） */
-.body-input {
-  flex: 0 0 auto;
+/* 正文输入容器：CSS Grid 镜像撑高，彻底避免 height='auto' 导致长文跳滚 */
+.body-grow {
+  display: grid;
   width: 100%;
-  min-height: 24rem;
+  flex: 1 0 auto;
+}
+.body-mirror,
+.body-input {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-height: 54vh;
+  margin: 0;
   border: 0;
+  padding: 0.2rem 0 10rem;
+  font-family: var(--serif);
+  font-size: 0.96rem;
+  line-height: 1.9;
+  letter-spacing: normal;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.body-mirror {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.body-input {
+  height: 100%;
   resize: none;
   overflow: hidden;
   background: transparent;
   color: var(--ink);
-  font-family: var(--serif);
-  font-size: 0.96rem;
-  line-height: 1.9;
-  padding: 0.2rem 0 4rem;
   outline: none;
-  tab-size: 2;
-}
-.body-input.kai-mode {
-  font-family: var(--serif);
-  font-size: 1.02rem;
 }
 .body-input::placeholder {
   color: var(--faint);
@@ -634,6 +655,7 @@ body.studio-body {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 2.4rem clamp(1.3rem, 3.6vw, 3.2rem) 5rem;
   background: color-mix(in srgb, var(--paper-deep) 24%, var(--paper));
 }

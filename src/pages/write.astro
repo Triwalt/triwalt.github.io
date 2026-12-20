@@ -17,7 +17,11 @@ import { SITE } from '../consts';
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>写作 · {SITE.title}</title>
     <meta name="robots" content="noindex, nofollow" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.svg?v=p7" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32x32.png?v=p7" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/favicon-16x16.png?v=p7" type="image/png" sizes="16x16" />
+    <link rel="icon" href="/favicon.ico?v=p7" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=p7" />
     <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
     <script is:inline>
@@ -36,7 +40,7 @@ import { SITE } from '../consts';
           <button class="st-btn" id="btn-drawer" type="button" title="文稿目录">文稿</button>
           <span class="studio-divider"></span>
           <a class="studio-brand" href="/" title={`回到 ${SITE.title}`}>
-            <Mark size={20} />
+            <Mark size={28} />
           </a>
         </div>
 
@@ -156,13 +160,16 @@ import { SITE } from '../consts';
               <!-- 待上传媒体清单 -->
               <div class="media-tray" id="media-tray" hidden></div>
 
-              <!-- 正文 -->
-              <textarea
-                id="input-body"
-                class="body-input"
-                placeholder="正文……"
-                spellcheck="false"
-              ></textarea>
+              <!-- 正文（CSS Grid 镜像自动撑高，编辑长文本不坍缩、不跳动） -->
+              <div class="body-grow" id="body-grow">
+                <div class="body-mirror" id="body-mirror" aria-hidden="true"></div>
+                <textarea
+                  id="input-body"
+                  class="body-input"
+                  placeholder="正文……"
+                  spellcheck="false"
+                ></textarea>
+              </div>
             </div>
           </div>
 
