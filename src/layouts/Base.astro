@@ -1,6 +1,7 @@
 ---
-import '../styles/fonts-public.css';
+import '../generated/fonts-public.css';
 import '../styles/global.css';
+import fontManifest from '../generated/font-manifest.json';
 import Mark from '../components/Mark.astro';
 import { SITE, NAV } from '../consts';
 
@@ -39,7 +40,8 @@ const thisYear = new Date().getFullYear();
     <link rel="icon" href="/favicon-16x16.png?v=p7s" type="image/png" sizes="16x16" />
     <link rel="icon" href="/favicon.svg?v=p7s" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=p7s" />
-    <link rel="preload" href="/fonts/noto-serif-sc.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={fontManifest.noto400} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={fontManifest.noto600} as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin />
     {loadMono && <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />}
     <link rel="alternate" type="application/rss+xml" title={SITE.title} href="/rss.xml" />

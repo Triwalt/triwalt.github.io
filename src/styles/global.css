@@ -17,9 +17,9 @@
   --code-bg: #f6f6f5;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -14px rgba(0, 0, 0, 0.14);
 
-  --serif: 'Han Punct', 'Source Serif 4', 'Source Serif 4 Variable', 'Noto Serif SC', 'Songti SC', 'STSong', serif;
+  --serif: 'Noto Serif SC', 'Songti SC', 'STSong', serif;
   --serif-latin: 'Source Serif 4', 'Source Serif 4 Variable', 'Noto Serif SC', 'Songti SC', serif;
-  --mono: 'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --mono: 'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Noto Serif SC', sans-serif;
 
   --measure: 36rem;      /* 正文栏宽 */
   --wide: 48rem;         /* 宽图、宽组件 */
@@ -70,7 +70,7 @@ body {
   line-height: 1.85;
   font-optical-sizing: auto;
   font-kerning: normal;
-  font-variant-numeric: oldstyle-nums proportional-nums;
+  font-variant-numeric: lining-nums proportional-nums;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -564,7 +564,7 @@ main {
 }
 .prose p {
   margin: 0;
-  text-align: justify;
+  text-align: left;
   text-wrap: pretty;
 }
 .prose p + p {
@@ -596,7 +596,7 @@ main {
   color: var(--ink-soft);
 }
 
-.prose strong { font-weight: 650; }
+.prose strong { font-weight: 600; }
 .prose em {
   font-style: italic;
 }

@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -131,8 +132,9 @@ function collectPublicTextAndHiddenSlugs() {
   fs.mkdirSync(GENERATED_DIR, { recursive: true });
   fs.writeFileSync(path.join(GENERATED_DIR, 'hidden-slugs.json'), JSON.stringify(hiddenSlugs, null, 2));
 
-  // 仅保留非 ASCII 字符 + 中文标点（西文由 Source Serif 4 负责）
+  // 包含全套 ASCII 可打印字符 + 站点所有公开非 ASCII 字符（让思源宋体原配中西文 1:1 统一字重与基线）
   const chars = new Set();
+  for (let cp = 0x20; cp <= 0x7e; cp++) chars.add(String.fromCodePoint(cp));
   for (const s of parts) {
     for (const ch of s) {
       const cp = ch.codePointAt(0);
@@ -156,6 +158,7 @@ async function ensureNotoTtf() {
 }
 
 async function buildFonts(publicChars) {
+  fs.rmSync(FONTS_OUT, { recursive: true, force: true });
   fs.mkdirSync(FONTS_OUT, { recursive: true });
 
   // 1. 拷贝极轻量的西文可变字体和代码字体（仅 latin，单文件 39-50 KB）
@@ -180,14 +183,69 @@ async function buildFonts(publicChars) {
     }
   }
 
-  // 2. 用 subset-font 将思源宋体按实际公开字符裁剪成唯一单文件
+  // 2. 用 subset-font 将思源宋体按实际公开字符静态实例化为 450 (Book Regular) 与 650 (SemiBold)
+  // 文件名自带 8 位内容哈希：只要新文章新增了汉字，URL 立即变化，彻底杜绝浏览器缓存旧子集导致新字回退错乱
   const ttfPath = await ensureNotoTtf();
   const ttfBuf = fs.readFileSync(ttfPath);
-  const subsetBuf = await subsetFont(ttfBuf, publicChars, { targetFormat: 'woff2' });
-  const outPath = path.join(FONTS_OUT, 'noto-serif-sc.woff2');
-  fs.writeFileSync(outPath, subsetBuf);
+  const subset400 = await subsetFont(ttfBuf, publicChars, {
+    targetFormat: 'woff2',
+    variationAxes: { wght: 450 },
+  });
+  const subset600 = await subsetFont(ttfBuf, publicChars, {
+    targetFormat: 'woff2',
+    variationAxes: { wght: 650 },
+  });
+  const h400 = crypto.createHash('sha256').update(subset400).digest('hex').slice(0, 8);
+  const h600 = crypto.createHash('sha256').update(subset600).digest('hex').slice(0, 8);
+  const url400 = `/fonts/noto-serif-sc-400.${h400}.woff2`;
+  const url600 = `/fonts/noto-serif-sc-600.${h600}.woff2`;
+
+  fs.writeFileSync(path.join(FONTS_OUT, `noto-serif-sc-400.${h400}.woff2`), subset400);
+  fs.writeFileSync(path.join(FONTS_OUT, `noto-serif-sc-600.${h600}.woff2`), subset600);
+
+  fs.mkdirSync(GENERATED_DIR, { recursive: true });
+  fs.writeFileSync(
+    path.join(GENERATED_DIR, 'font-manifest.json'),
+    JSON.stringify({ noto400: url400, noto600: url600 }, null, 2) + '\n',
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(GENERATED_DIR, 'fonts-public.css'),
+    `/* 自动生成：带内容哈希的子集字体声明，发布新文章增字后自动破除浏览器缓存 */
+@font-face {
+  font-family: 'Noto Serif SC';
+  src: url('${url400}') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Noto Serif SC';
+  src: url('${url600}') format('woff2');
+  font-weight: 500 800;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  src: url('/fonts/source-serif-4-latin.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  src: url('/fonts/source-serif-4-latin-italic.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: block;
+}
+`,
+    'utf8',
+  );
+
   console.log(
-    `[prepare] 思源宋体子集生成完成：${publicChars.length} 个字符 → ${(subsetBuf.length / 1024).toFixed(1)} KB`,
+    `[prepare] 思源宋体子集生成完成：${publicChars.length} 个字符 → ${url400} (${(subset400.length / 1024).toFixed(1)} KB) + ${url600} (${(subset600.length / 1024).toFixed(1)} KB)`,
   );
 }
 
